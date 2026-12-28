@@ -3,6 +3,8 @@
 > 对 **Biomamba 言出法随（`https://www.biomamba.cn/YCFS`，应用入口 `/YCFS_APP/`）** 的公开前端逆向分析与可交互工作台复刻。
 >
 > 产物包含：**逆向结论 + REA 证据 + 106 个 API 端点 + 零依赖可运行复刻壳 + 未知边界与验证计划 + 面试要点**。
+>
+> 仓库：**bio-agent-workbench** — <https://github.com/Darling-02-02/bio-agent-workbench>
 
 ---
 
@@ -47,18 +49,32 @@ npm run dev   # http://127.0.0.1:5173/ ，/api 代理到 8000
 
 技能：软件内置从原站公共技能库完整抓取的 **2436 条生信技能**（17 个分类，基因组与变异 / 单细胞与空间 / 转录组与表达 / 蛋白质与结构 / 药物发现 / 临床与医学 / 文献写作等），全部可直接挂载，不分免费/收费；内置技能只读，可「另存为我的」再改。
 
-MCP：内置标准 stdio MCP 服务，提供 17 个生信工具（PubMed、GEO、Ensembl、MyGene、UniProt、PDB、AlphaFold、KEGG、Reactome、STRING、g:Profiler、ClinicalTrials、Europe PMC、InterPro）。可在「MCP」页直接调用；DSH / Claude 启动时自动挂载。外部 MCP 可通过数据目录的 `mcp-servers.json` 追加。
+MCP：内置标准 stdio MCP 服务，共 30 个工具：`bio-tools` 内置工具（TBtools + 6 个离线 Python 生信工具）与 19 个数据库/在线生信工具（PubMed、GEO、Ensembl、MyGene、UniProt、PDB、AlphaFold、KEGG、Reactome、STRING、g:Profiler、ClinicalTrials、Europe PMC、InterPro 等）。可在「MCP」页直接调用；DSH / Claude 启动时自动挂载。外部 MCP 可通过数据目录的 `mcp-servers.json` 追加。
 
-SSH：环境页可自动读取 `~/.ssh/config` 并手动添加 SSH 主机，使用本机密钥 / ssh-agent 测试连接和远程执行命令（不保存密码）。
+SSH：个人 SSH 计算/探测/文件传输工作台，支持自动读取 `~/.ssh/config` 并手动添加主机、使用本机密钥 / ssh-agent 测试连接、远程执行命令与文件传输（不保存密码）。
+
+### v0.2.0 新特性
+
+- **个人 SSH 计算**：主机探测、远程命令执行与文件传输一体化；
+- **MCP 扩展**：`bio-tools`（TBtools + 6 个离线 Python 生信工具）+ 19 个数据库 MCP 工具，共 30 个；
+- **本地环境医生**：诊断本机 Python / R / Node / conda 等环境，支持中国镜像源（TUNA / 阿里云 / USTC / BFSU）一键配置；
+- **自定义本地工作区**：可选择任意本地目录作为工作区，并支持在对话中创建/切换工作区后进入 Agent 流程；
+- **主题与预览**：自定义壁纸主题 + Day/Night 自适应模式，文件/图表在线预览；
+- **对话增强**：聊天附件、代码一键送入代码者 / 自动修复闭环、一键生成 Markdown 科研报告；
+- **本地文献 RAG**：真实本地双语 BM25 文献知识库；
+- **模型与技能**：自定义 OpenAI 兼容 API 提供商；离线智能技能推荐。
+
+桌面版默认以 `YCFS_ENABLE_LOCAL_EXECUTION=1` 启动内置后端，开箱即可使用自定义工作区、代码者、SSH、中国镜像安装与 TBtools；设置 `YCFS_ENABLE_LOCAL_EXECUTION=0` 可显式关闭。
+
 详见 [`05-真实复刻系统.md`](05-真实复刻系统.md)。
 
 ### C. Windows 桌面客户端（原生 WebView2 安装包）
 
 ```text
-desktop\dist-installer\YcfsWorkbench-Setup-0.1.0.exe
+desktop\dist-installer\YcfsWorkbench-Setup-0.2.0.exe
 ```
 
-或者从 GitHub Release 下载。安装后打开「灵敏度加满的工作台」，它加载与网页端完全相同的前端地址（默认 `http://127.0.0.1:8000/`，可在 `appsettings.json` 改）。详见 [`desktop/README.md`](desktop/README.md)。
+或者从 GitHub Release（`desktop-v0.2.0`）下载。安装后打开「灵敏度加满的工作台」，它加载与网页端完全相同的前端地址（默认 `http://127.0.0.1:8000/`，可在 `appsettings.json` 改）。详见 [`desktop/README.md`](desktop/README.md)。
 
 ### B. MOCK 复刻工作台（零依赖）
 

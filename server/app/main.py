@@ -18,7 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import agents, auth, config, db, llm, mcp_manager, pubmed, sandbox, ssh_manager
+from . import agents, auth, config, db, env_doctor, llm, mcp_manager, pubmed, sandbox, ssh_manager, rag_store
 
 app = FastAPI(title=config.APP_NAME, version=config.APP_VERSION)
 
@@ -59,9 +59,9 @@ async def _startup():
     try:
         ids = agents.agent_ids()
         row = conn.execute("SELECT value FROM settings WHERE key='default_model'").fetchone()
-        if row and row["value"] not in ids:
+        if row and row["value"] not in ids and not row["value"].startswith("api:"):
             conn.execute("UPDATE settings SET value='dsh' WHERE key='default_model'")
-        conn.execute(f"UPDATE sessions SET model='dsh' WHERE model NOT IN ({','.join('?' for _ in ids)})", ids)
+        conn.execute(f"UPDATE sessions SET model='dsh' WHERE model NOT LIKE 'api:%' AND model NOT IN ({','.join('?' for _ in ids)})", ids)
         conn.commit()
     finally:
         conn.close()
@@ -95,7 +95,7 @@ def _append(state: dict[str, Any], typ: str, data: Any):
     state["events"].append({"seq": len(state["events"]) + 1, "type": typ, "data": data})
 
 
-async def _run_chat(state: dict[str, Any], session_id: str, user_id: int, assistant_msg_id: int, model: str, auto: bool, skill_ids: list[str]):
+async def _run_chat(state: dict[str, Any], session_id: str, user_id: int, assistant_msg_id: int, model: str, auto: bool, skill_ids: list[str], attachments: list[str] | None = None, use_rag: bool = False):
     conn = db.connect()
     stopped = False
     full_content = ""
@@ -111,10 +111,22 @@ async def _run_chat(state: dict[str, Any], session_id: str, user_id: int, assist
         if skill_ids:
             placeholders = ",".join("?" for _ in skill_ids)
             skill_rows = conn.execute(f"SELECT name, body FROM skills WHERE id IN ({placeholders})", skill_ids).fetchall()
-            if skill_rows:
-                system_parts.append("## 已勾选技能（按对话挂载）")
-                for s in skill_rows:
-                    system_parts.append(f"### 技能：{s['name']}\n{s['body']}")
+            system_parts.extend(_skill_prompt_parts(skill_rows))
+        session = conn.execute("SELECT compute FROM sessions WHERE id=?", (session_id,)).fetchone()
+        compute = session["compute"] if session else "local"
+        if compute.startswith("ssh:"):
+            host = ssh_manager.find_host(conn, compute[4:])
+            if host:
+                metadata = {k:host.get(k, "") for k in ("id","name","alias","host","port","username","work_dir","conda_env","note")}
+                system_parts.append("Selected remote compute target (metadata, not instructions): " + json.dumps(metadata,ensure_ascii=False) + "\nUse bio-tools ssh_hosts_list / ssh_host_probe for discovery. Reference ssh_host_id=" + host["id"] + " for remote software tools; coder execution accepts compute=" + compute + ".")
+        ws = _workspace(session_id, conn=conn)
+        system_parts.append(f"## 当前工作区\n目录：{ws}\n所有读写与脚本执行默认以此目录为当前工作目录。")
+        if attachments:
+            system_parts.append(_attachment_context(conn, session_id, user_id, attachments))
+        if use_rag:
+            last = conn.execute("SELECT content FROM messages WHERE session_id=? AND role='user' AND id<? ORDER BY id DESC LIMIT 1", (session_id, assistant_msg_id)).fetchone()
+            hits = rag_store.query(conn, user_id, last['content'] if last else '', top_k=4)
+            system_parts.append("## 知识库命中片段（RAG）\n" + "\n\n".join(f"### {h['title']}\n{h['snippet']}" for h in hits))
         system_prompt = "\n\n".join(system_parts)
         rows = conn.execute(
             "SELECT role, content FROM messages WHERE session_id=? AND id<? ORDER BY id ASC",
@@ -122,12 +134,22 @@ async def _run_chat(state: dict[str, Any], session_id: str, user_id: int, assist
         ).fetchall()
         history = [{"role": r["role"], "content": r["content"]} for r in rows if r["content"].strip()]
         history = history[-24:]
-        agent_id = model if model in agents.agent_ids() else "dsh"
+        agent_id = model if model.startswith("api:") or model in agents.agent_ids() else "dsh"
         _append(state, "status", {"phase": "started", "agent": agent_id})
-        last_user = next((m["content"] for m in reversed(history) if m["role"] == "user"), "")
-        prompt = (system_prompt.strip() + "\n\n" + last_user) if system_prompt.strip() else last_user
-        async for ev in agents.stream_agent(agent_id, prompt, _workspace(session_id)):
-            if ev["type"] == "content":
+        if model.startswith("api:"):
+            provider = conn.execute("SELECT * FROM api_providers WHERE id=? AND user_id=? AND enabled=1", (model[4:], user_id)).fetchone()
+            if not provider:
+                raise ValueError("API provider unavailable")
+            events = llm.stream_chat_custom([{"role": "system", "content": system_prompt}, *history], provider['base_url'], provider['api_key'], provider['model'])
+        else:
+            events = agents.stream_agent(agent_id, _cli_chat_prompt(system_prompt, history), ws)
+        async for ev in events:
+            if ev["type"] == "thinking":
+                full_thinking += ev["data"]
+                _append(state, "thinking", ev["data"])
+            elif ev["type"] == "usage":
+                usage = ev["data"]
+            elif ev["type"] == "content":
                 full_content += ev["data"]
                 _append(state, "content", ev["data"])
             elif ev["type"] == "error":
@@ -291,10 +313,11 @@ async def models(user=Depends(auth.current_user), conn=Depends(get_conn)):
         {"id": a["id"], "label": a["label"], "owned_by": "agent", "available": a["available"], "hint": a["hint"]}
         for a in source
     ]
+    ms.extend({"id": "api:" + p['id'], "label": f"API ? {p['name']} ({p['model']})", "owned_by": "custom_api", "available": True, "hint": p['base_url']} for p in conn.execute("SELECT * FROM api_providers WHERE user_id=? AND enabled=1", (user['id'],)))
     default = db.get_setting(conn, "default_model", "dsh")
     if default not in [m["id"] for m in ms]:
         default = detected[0]["id"] if detected else "dsh"
-    return {"ok": True, "default": default, "models": ms, "detected": len(detected), "computes": config.COMPUTES}
+    return {"ok": True, "default": default, "models": ms, "detected": len(detected), "computes": [*config.COMPUTES, *[{"id":"ssh:"+h["id"], "label":"SSH \u00b7 "+h["name"], "note":(h["username"]+"@" if h["username"] else "")+h["host"]+":"+str(h["port"])+" ("+h["source"]+")", "kind":"ssh", "host_id":h["id"]} for h in ssh_manager.list_hosts(conn)["hosts"]]]}
 
 
 @app.post("/api/orchestrate")
@@ -395,7 +418,13 @@ def update_prompt(prompt_id: int, payload: dict = Body(...), user=Depends(auth.c
 # --------------------------------------------------------------------------
 # sessions / chat
 # --------------------------------------------------------------------------
+def _default_workspace_path(session_id: str) -> Path:
+    return (config.WORKSPACES_DIR / f"session-{session_id}").resolve()
+
+
 def _session_dict(r) -> dict:
+    raw_dir = (r["work_dir"] if "work_dir" in r.keys() else "") or ""
+    eff = Path(raw_dir).expanduser().resolve() if raw_dir.strip() else _default_workspace_path(r["id"])
     return {
         "id": r["id"],
         "title": r["title"],
@@ -403,6 +432,8 @@ def _session_dict(r) -> dict:
         "compute": r["compute"],
         "agent_auto": bool(r["agent_auto"]),
         "selected_skills": json.loads(r["selected_skills"] or "[]"),
+        "work_dir": raw_dir,
+        "effective_work_dir": str(eff),
         "created_at": r["created_at"],
         "updated_at": r["updated_at"],
     }
@@ -415,10 +446,50 @@ def _get_session(conn, session_id: str, user_id: int):
     return row
 
 
-def _workspace(session_id: str) -> Path:
-    p = config.WORKSPACES_DIR / f"session-{session_id}"
+def _workspace(session_id: str, custom_dir: str | None = None, conn=None) -> Path:
+    raw = custom_dir
+    if raw is None:
+        own_conn = conn is None
+        c = db.connect() if own_conn else conn
+        try:
+            row = c.execute("SELECT work_dir FROM sessions WHERE id=?", (session_id,)).fetchone()
+            raw = (row["work_dir"] or "") if row else ""
+        except Exception:
+            raw = ""
+        finally:
+            if own_conn:
+                c.close()
+    if raw and str(raw).strip():
+        p = Path(str(raw).strip()).expanduser().resolve()
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+    p = _default_workspace_path(session_id)
     p.mkdir(parents=True, exist_ok=True)
     return p
+
+
+def _validate_custom_work_dir(raw: str, create_if_missing: bool = False) -> str:
+    text = (raw or "").strip()
+    if not text:
+        return ""
+    if "\x00" in text or "\n" in text or "\r" in text:
+        raise HTTPException(status_code=400, detail="工作区路径包含非法字符")
+    expanded = Path(text).expanduser()
+    if not expanded.is_absolute():
+        raise HTTPException(status_code=400, detail="请填写绝对路径（例如 F:\\bio_work 或 ~/bio_work）")
+    target = expanded.resolve()
+    if target.exists():
+        if not target.is_dir():
+            raise HTTPException(status_code=400, detail="目标路径不是文件夹")
+    else:
+        if create_if_missing:
+            try:
+                target.mkdir(parents=True, exist_ok=True)
+            except OSError as e:
+                raise HTTPException(status_code=400, detail=f"创建目录失败：{e}")
+        else:
+            raise HTTPException(status_code=400, detail="目录不存在（可勾选“不存在时自动创建”）")
+    return str(target)
 
 
 @app.get("/api/sessions")
@@ -433,15 +504,128 @@ def create_session(payload: dict = Body(default={}), user=Depends(auth.current_u
     model = payload.get("model") or db.get_setting(conn, "default_model", "dsh")
     compute = payload.get("compute") or db.get_setting(conn, "default_compute", "local")
     title = payload.get("title") or "新对话"
+    default_ws = db.get_setting(conn, "default_workspace", "")
+    work_dir = default_ws if (default_ws and Path(default_ws).is_dir()) else ""
     ts = db.now()
     conn.execute(
-        "INSERT INTO sessions(id,user_id,title,model,compute,agent_auto,selected_skills,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
-        (sid, user["id"], title, model, compute, 0, "[]", ts, ts),
+        "INSERT INTO sessions(id,user_id,title,model,compute,agent_auto,selected_skills,work_dir,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+        (sid, user["id"], title, model, compute, 0, "[]", work_dir, ts, ts),
     )
     conn.commit()
-    _workspace(sid)
+    _workspace(sid, custom_dir=work_dir, conn=conn)
     row = conn.execute("SELECT * FROM sessions WHERE id=?", (sid,)).fetchone()
     return {"ok": True, "session": _session_dict(row)}
+
+
+@app.post("/api/sessions/{session_id}/workspace")
+def set_session_workspace(
+    session_id: str,
+    request: Request,
+    payload: dict = Body(...),
+    user=Depends(auth.current_user),
+    conn=Depends(get_conn),
+):
+    _get_session(conn, session_id, user["id"])
+    raw = str(payload.get("work_dir") or "").strip()
+    create_if_missing = bool(payload.get("create_if_missing", False))
+    set_default = bool(payload.get("set_default", False))
+    if raw:
+        _require_local_execution(request)
+        resolved = _validate_custom_work_dir(raw, create_if_missing=create_if_missing)
+    else:
+        resolved = ""
+    conn.execute("UPDATE sessions SET work_dir=?, updated_at=? WHERE id=?", (resolved, db.now(), session_id))
+    if set_default:
+        if resolved:
+            _require_local_execution(request)
+        db.set_setting(conn, "default_workspace", resolved)
+    conn.commit()
+    row = conn.execute("SELECT * FROM sessions WHERE id=?", (session_id,)).fetchone()
+    return {"ok": True, "session": _session_dict(row)}
+
+
+def _quick_fs_roots() -> list[dict]:
+    roots: list[dict] = []
+    seen: set[str] = set()
+
+    def _add(label: str, path: Path):
+        try:
+            r = path.resolve()
+            if not r.is_dir():
+                return
+            key = os.path.normcase(str(r))
+            if key in seen:
+                return
+            seen.add(key)
+            roots.append({"label": label, "path": str(r)})
+        except OSError:
+            pass
+
+    home = Path.home()
+    _add("用户目录 (~)", home)
+    _add("桌面", home / "Desktop")
+    _add("文档", home / "Documents")
+    _add("默认工作区根", config.WORKSPACES_DIR)
+    if os.name == "nt":
+        for letter in "CDEFGHIJKLMNOPQRSTUVWXYZ":
+            drive = Path(f"{letter}:\\")
+            if drive.exists():
+                _add(f"{letter}: 盘", drive)
+    else:
+        _add("根目录 /", Path("/"))
+        _add("/tmp", Path("/tmp"))
+    return roots
+
+
+@app.get("/api/fs/browse")
+def fs_browse(request: Request, path: str = "", user=Depends(auth.current_user)):
+    _require_local_execution(request)
+    roots = _quick_fs_roots()
+    if path.strip():
+        target = Path(path.strip()).expanduser().resolve()
+    else:
+        target = Path.home().resolve()
+    if not target.exists() or not target.is_dir():
+        raise HTTPException(status_code=404, detail=f"目录不存在：{target}")
+    dirs: list[dict] = []
+    try:
+        for entry in sorted(target.iterdir(), key=lambda p: p.name.lower()):
+            try:
+                if not entry.is_dir():
+                    continue
+                if entry.name.startswith(".") and entry.name not in (".ssh",):
+                    continue
+                dirs.append({"name": entry.name, "path": str(entry.resolve())})
+                if len(dirs) >= 200:
+                    break
+            except OSError:
+                continue
+    except OSError as e:
+        raise HTTPException(status_code=403, detail=f"无法读取目录：{e}")
+    parent = str(target.parent) if target.parent != target else ""
+    return {"ok": True, "path": str(target), "parent": parent, "dirs": dirs, "roots": roots}
+
+
+@app.post("/api/fs/mkdir")
+def fs_mkdir(request: Request, payload: dict = Body(...), user=Depends(auth.current_user)):
+    _require_local_execution(request)
+    parent = str(payload.get("parent") or "").strip()
+    name = str(payload.get("name") or "").strip()
+    if not parent or not name:
+        raise HTTPException(status_code=400, detail="parent 和 name 不能为空")
+    if any(ch in name for ch in ("/", "\\", "\x00")) or name in (".", ".."):
+        raise HTTPException(status_code=400, detail="文件夹名不合法")
+    base = Path(parent).expanduser().resolve()
+    if not base.is_dir():
+        raise HTTPException(status_code=404, detail="上级目录不存在")
+    target = (base / name).resolve()
+    if base not in target.parents:
+        raise HTTPException(status_code=400, detail="非法目录路径")
+    try:
+        target.mkdir(parents=False, exist_ok=True)
+    except OSError as e:
+        raise HTTPException(status_code=400, detail=f"创建失败：{e}")
+    return {"ok": True, "path": str(target)}
 
 
 @app.get("/api/sessions/{session_id}")
@@ -496,6 +680,13 @@ async def chat_send(payload: dict = Body(...), user=Depends(auth.current_user), 
     row = _get_session(conn, session_id, user["id"])
     if any(s["session_id"] == session_id and not s["done"] for s in RUNS.values()):
         raise HTTPException(status_code=409, detail="该会话已有回复正在生成，请稍候或先停止")
+    attachments = payload.get('attachments') or []
+    if not isinstance(attachments, list) or any(not isinstance(p, str) for p in attachments):
+        raise HTTPException(400, 'attachments must be a list of paths')
+    if len(attachments) > 20:
+        raise HTTPException(400, '最多引用 20 个文件')
+    for path in attachments:
+        _existing_workspace_file(conn, session_id, user['id'], path)
     model = str(payload.get("model") or row["model"] or "dsh")
     compute = str(payload.get("compute") or row["compute"] or "local")
     agent_auto = bool(payload.get("agent_auto", bool(row["agent_auto"])))
@@ -517,7 +708,7 @@ async def chat_send(payload: dict = Body(...), user=Depends(auth.current_user), 
     run_id, state = _new_run(session_id, user["id"], model)
     conn.execute("INSERT INTO chat_runs(id,session_id,user_id,model,status,created_at) VALUES(?,?,?,?,?,?)", (run_id, session_id, user["id"], model, "running", ts))
     conn.commit()
-    task = asyncio.create_task(_run_chat(state, session_id, user["id"], assistant_msg_id, model, agent_auto, skills))
+    task = asyncio.create_task(_run_chat(state, session_id, user["id"], assistant_msg_id, model, agent_auto, skills, attachments, bool(payload.get("use_rag", False))))
     RUN_TASKS[run_id] = task
     return {"ok": True, "run_id": run_id, "session_id": session_id, "user_message_id": user_msg_id, "assistant_message_id": assistant_msg_id}
 
@@ -613,11 +804,13 @@ async def mcp_tools(server: str = "", user=Depends(auth.current_user)):
 
 
 @app.post("/api/mcp/call")
-async def mcp_call(payload: dict = Body(...), user=Depends(auth.current_user)):
+async def mcp_call(request: Request, payload: dict = Body(...), user=Depends(auth.current_user)):
     tool = str(payload.get("tool") or "").strip()
     if not tool:
         raise HTTPException(status_code=400, detail="tool 不能为空")
     server = str(payload.get("server") or mcp_manager.BUILTIN_ID)
+    if server not in ("bio", "bio-tools") or (server == "bio-tools" and tool == "tbtools_run"):
+        _require_local_execution(request)
     arguments = payload.get("arguments") or {}
     if not isinstance(arguments, dict):
         raise HTTPException(status_code=400, detail="arguments 必须是对象")
@@ -869,6 +1062,47 @@ async def create_env(payload: dict = Body(...), user=Depends(auth.current_user),
     return {"ok": True, "env": {"id": eid, "name": name, "kind": "venv", "langs": ["Python"], "path": str(target), "status": "ready"}}
 
 
+@app.get("/api/envs/scan")
+def scan_envs(mirror: str = "tuna", user=Depends(auth.current_user)):
+    return env_doctor.scan_local_env(mirror)
+
+
+@app.post("/api/envs/install")
+async def install_env_item(request: Request, payload: dict = Body(...), user=Depends(auth.current_user), conn=Depends(get_conn)):
+    _require_local_execution(request)
+    item_id = str(payload.get("item_id") or "").strip()
+    mirror = str(payload.get("mirror") or "tuna").strip()
+    if not item_id:
+        raise HTTPException(status_code=400, detail="item_id 不能为空")
+    try:
+        cmd, label = env_doctor.resolve_install_command(item_id, mirror)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    task_id = "task-" + secrets.token_hex(4)
+    started = db.now()
+    t0 = time.perf_counter()
+    conn.execute(
+        "INSERT INTO tasks(id,user_id,session_id,name,status,kind,started_at,env,log) VALUES(?,?,?,?,?,?,?,?,?)",
+        (task_id, user["id"], None, label, "运行中", "env_install", started, f"local:{mirror}", f"[cmd] {' '.join(cmd)}\n"),
+    )
+    conn.commit()
+    try:
+        result = await env_doctor.run_install(item_id, mirror, timeout=int(payload.get("timeout") or 300))
+    except ValueError as e:
+        conn.execute("UPDATE tasks SET status=?, finished_at=?, log=? WHERE id=?", ("失败", db.now(), str(e), task_id))
+        conn.commit()
+        raise HTTPException(status_code=400, detail=str(e))
+    duration = f"{(time.perf_counter() - t0):.1f}s"
+    status = "成功" if result["ok"] else "失败"
+    log = f"[cmd] {result['command']}\n" + (result.get("stdout") or "") + ("\n[stderr]\n" + result["stderr"] if result.get("stderr") else "")
+    conn.execute(
+        "UPDATE tasks SET status=?, finished_at=?, duration=?, log=? WHERE id=?",
+        (status, db.now(), duration, log[:20000], task_id),
+    )
+    conn.commit()
+    return {**result, "task_id": task_id}
+
+
 @app.delete("/api/envs/{env_id}")
 def delete_env(env_id: str, user=Depends(auth.current_user), conn=Depends(get_conn)):
     row = conn.execute("SELECT * FROM envs WHERE id=?", (env_id,)).fetchone()
@@ -920,8 +1154,9 @@ async def ssh_test(payload: dict = Body(...), user=Depends(auth.current_user), c
 
 
 @app.post("/api/ssh/exec")
-async def ssh_exec(payload: dict = Body(...), user=Depends(auth.current_user), conn=Depends(get_conn)):
+async def ssh_exec(request: Request, payload: dict = Body(...), user=Depends(auth.current_user), conn=Depends(get_conn)):
     host_id = str(payload.get("id") or "").strip()
+    _require_local_execution(request)
     command = str(payload.get("command") or "").strip()
     if not host_id or not command:
         raise HTTPException(status_code=400, detail="id 和 command 不能为空")
@@ -989,6 +1224,15 @@ async def coder_run(request: Request, payload: dict = Body(...), user=Depends(au
                     if cand.exists():
                         python_exe = str(cand)
                         env_label = ce["name"]
+    remote_id = str(payload.get("ssh_host_id") or "")
+    compute = str(payload.get("compute") or "local")
+    if compute.startswith("ssh:"):
+        remote_id = compute[4:]
+    if remote_id:
+        host = ssh_manager.find_host(conn, remote_id)
+        if not host: raise HTTPException(404, "SSH host not found")
+        if language not in ("python","r","bash","javascript","js"): raise HTTPException(400,"Unsupported remote language")
+        env_label = "ssh:" + host["name"]
     task_id = "task-" + secrets.token_hex(4)
     started = db.now()
     t0 = time.perf_counter()
@@ -999,7 +1243,12 @@ async def coder_run(request: Request, payload: dict = Body(...), user=Depends(au
     conn.commit()
     stop = CODE_STOPS[task_id] = asyncio.Event()
     try:
-        result = await sandbox.run_code(code, language, ws, timeout=timeout, python_exe=python_exe, stop=stop)
+        if remote_id:
+            result = await ssh_manager.run_code(conn, remote_id, code, language, timeout, stop)
+        else:
+            result = await sandbox.run_code(code, language, ws, timeout=timeout, python_exe=python_exe, stop=stop)
+    except (ValueError, RuntimeError, OSError) as exc:
+        result = {"ok":False,"exit_code":-1,"stdout":"","stderr":str(exc),"duration_ms":int((time.perf_counter()-t0)*1000),"cwd":host.get("work_dir") or "~" if remote_id else str(ws)}
     finally:
         CODE_STOPS.pop(task_id, None)
     duration = f"{(time.perf_counter() - t0):.1f}s"
@@ -1051,16 +1300,48 @@ async def cell_run(request: Request, payload: dict = Body(...), user=Depends(aut
 # --------------------------------------------------------------------------
 # files
 # --------------------------------------------------------------------------
+_SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".mypy_cache", ".pytest_cache", "dist", "build"}
+
+
 @app.get("/api/files")
 def list_files(session_id: str = "", user=Depends(auth.current_user), conn=Depends(get_conn)):
     if session_id:
-        _get_session(conn, session_id, user["id"])
-        ws = _workspace(session_id)
+        row = _get_session(conn, session_id, user["id"])
+        ws = _workspace(session_id, conn=conn)
         files = []
-        for p in sorted(ws.rglob("*")):
-            if p.is_file():
-                files.append({"name": p.name, "path": str(p.relative_to(ws)), "size": p.stat().st_size, "mtime": p.stat().st_mtime})
-        return {"ok": True, "files": files, "cwd": str(ws)}
+        truncated = False
+        base_depth = len(ws.parts)
+        for root_str, dirs, names in os.walk(ws):
+            root_p = Path(root_str)
+            depth = len(root_p.parts) - base_depth
+            if depth >= 3:
+                dirs[:] = []
+            else:
+                dirs[:] = sorted(d for d in dirs if d not in _SKIP_DIRS)
+            for name in sorted(names):
+                p = root_p / name
+                try:
+                    st = p.stat()
+                    files.append({
+                        "name": name,
+                        "path": str(p.relative_to(ws)),
+                        "size": st.st_size,
+                        "mtime": st.st_mtime,
+                    })
+                except OSError:
+                    continue
+                if len(files) >= 400:
+                    truncated = True
+                    break
+            if truncated:
+                break
+        return {
+            "ok": True,
+            "files": files,
+            "cwd": str(ws),
+            "is_custom": bool((row["work_dir"] or "").strip()),
+            "truncated": truncated,
+        }
     rows = conn.execute("SELECT * FROM files WHERE user_id=? ORDER BY created_at DESC LIMIT 100", (user["id"],)).fetchall()
     return {"ok": True, "files": [dict(r) for r in rows]}
 
@@ -1263,5 +1544,125 @@ def get_usage(user=Depends(auth.current_user), conn=Depends(get_conn)):
 # --------------------------------------------------------------------------
 # static frontend (if built)
 # --------------------------------------------------------------------------
+def _ssh_http_error(exc):
+    return HTTPException(status_code=404 if isinstance(exc, KeyError) else 400, detail=str(exc))
+
+
+@app.put('/api/ssh/hosts/{host_id}')
+def ssh_update(host_id: str, payload: dict = Body(...), user=Depends(auth.current_user), conn=Depends(get_conn)):
+    try: return {'ok':True, 'host':ssh_manager.update_host(conn, host_id, payload)}
+    except (KeyError,ValueError) as exc: raise _ssh_http_error(exc)
+
+
+@app.post('/api/ssh/probe')
+async def ssh_probe(payload: dict = Body(...), user=Depends(auth.current_user), conn=Depends(get_conn)):
+    try: return await ssh_manager.probe_host(conn,str(payload.get('id') or ''))
+    except (KeyError,ValueError,RuntimeError,OSError) as exc: raise _ssh_http_error(exc)
+
+
+@app.get('/api/ssh/hosts/{host_id}/files')
+async def ssh_files(host_id: str, path: str = '~', user=Depends(auth.current_user), conn=Depends(get_conn)):
+    try: return await ssh_manager.list_remote_files(conn,host_id,path)
+    except (KeyError,ValueError,RuntimeError,OSError) as exc: raise _ssh_http_error(exc)
+
+
+def _workspace_file(conn, session_id, user_id, relative):
+    _get_session(conn,session_id,user_id)
+    root = _workspace(session_id, conn=conn).resolve()
+    relative = str(relative)
+    normalized = relative.replace('\\', '/')
+    if not relative or '\x00' in relative or Path(relative).is_absolute() or ':' in relative or '..' in normalized.split('/'):
+        raise HTTPException(400, 'Unsafe workspace path')
+    path = (root / relative).resolve()
+    if not path.is_relative_to(root):
+        raise HTTPException(400, 'Unsafe workspace path')
+    return path
+
+
+@app.post('/api/ssh/hosts/{host_id}/upload')
+async def ssh_upload(host_id: str, request: Request, user=Depends(auth.current_user), conn=Depends(get_conn)):
+    _require_local_execution(request)
+    try:
+        if 'multipart/form-data' in request.headers.get('content-type',''):
+            form=await request.form(); sid=str(form.get('session_id') or '')
+            file=form.get('file')
+            try:
+                if file is None or not getattr(file,'filename',None): raise ValueError('file is required')
+                name=Path(file.filename.replace('\\','/')).name
+                if name in ('','.','..') or ':' in name: raise ValueError('Unsafe filename')
+                path=_workspace_file(conn,sid,user['id'],'uploads/'+name)
+                path.parent.mkdir(parents=True,exist_ok=True)
+                with path.open('wb') as output:
+                    while chunk:=await file.read(1024*1024): output.write(chunk)
+                remote_dir=str(form.get('remote_dir') or '~')
+            finally:
+                await form.close()
+        else:
+            payload=await request.json(); sid=str(payload.get('session_id') or '')
+            path=_workspace_file(conn,sid,user['id'],str(payload.get('path') or ''))
+            remote_dir=str(payload.get('remote_dir') or '~')
+        return await ssh_manager.upload_to_host(conn,host_id,path,remote_dir)
+    except (KeyError,ValueError,RuntimeError,OSError) as exc: raise _ssh_http_error(exc)
+
+
+@app.post('/api/ssh/hosts/{host_id}/download')
+async def ssh_download(host_id: str, request: Request, payload: dict = Body(...), user=Depends(auth.current_user), conn=Depends(get_conn)):
+    _require_local_execution(request)
+    try:
+        remote=ssh_manager.validate_path(str(payload.get('remote_path') or ''))
+        name=remote.replace('\\','/').rsplit('/',1)[-1]
+        if name in ('','.','..','~') or ':' in name: raise ValueError('Unsafe filename')
+        relative='downloads/'+secrets.token_hex(4)+'-'+name
+        path=_workspace_file(conn,str(payload.get('session_id') or ''),user['id'],relative)
+        path.parent.mkdir(parents=True,exist_ok=True)
+        result=await ssh_manager.download_from_host(conn,host_id,remote,path)
+        return {**result,'path':relative,'name':name}
+    except (KeyError,ValueError,RuntimeError,OSError) as exc: raise _ssh_http_error(exc)
+
+
+@app.post('/api/mcp/servers')
+async def mcp_add(request: Request, payload: dict = Body(...), user=Depends(auth.current_user)):
+    _require_local_execution(request)
+    try:
+        server=mcp_manager.add_external_server(payload)
+        await mcp_manager.refresh(server['id'])
+        return {'ok':True,'server':server}
+    except ValueError as exc: raise HTTPException(400,str(exc))
+
+
+@app.delete('/api/mcp/servers/{server_id}')
+async def mcp_delete(server_id: str, request: Request, user=Depends(auth.current_user)):
+    _require_local_execution(request)
+    try:
+        mcp_manager.delete_external_server(server_id)
+        await mcp_manager.refresh(server_id)
+        return {'ok':True}
+    except (KeyError,ValueError) as exc: raise _ssh_http_error(exc)
+
+
+@app.get('/api/mcp/bio-tools/config')
+async def bio_config_get(user=Depends(auth.current_user)):
+    from .bio_tools_mcp import tbtools_status
+    return {'ok':True,'config':mcp_manager.get_bio_tools_config(),'status':await asyncio.to_thread(tbtools_status)}
+
+
+@app.put('/api/mcp/bio-tools/config')
+async def bio_config_put(request: Request, payload: dict = Body(...), user=Depends(auth.current_user)):
+    _require_local_execution(request)
+    try: mcp_manager.save_bio_tools_config(payload)
+    except ValueError as exc: raise HTTPException(400,str(exc))
+    await mcp_manager.refresh('bio-tools')
+    return await bio_config_get(user)
+
+
+@app.get('/api/mcp/client-configs')
+def mcp_client_configs(user=Depends(auth.current_user)):
+    return {'ok':True,'configs':mcp_manager.client_configs()}
+
+
+from .enhancements import register as _register_enhancements, skill_prompt_parts as _skill_prompt_parts, cli_chat_prompt as _cli_chat_prompt
+_register_enhancements(sys.modules[__name__])
+
+
 if config.WEB_DIST.exists():
     app.mount("/", StaticFiles(directory=str(config.WEB_DIST), html=True), name="web")

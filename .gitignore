@@ -9,6 +9,7 @@ desktop/install-test*/
 server/build/
 server/dist/
 server/*.spec
+!server/ycfs-backend.spec
 dsh-external/
 *.user
 __pycache__/

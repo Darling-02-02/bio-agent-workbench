@@ -284,11 +284,11 @@ def _sanitize_dsh_patch(path: Path) -> None:
             pass
 
 
-def _mcp_stdio_command() -> tuple[str, list[str]]:
+def _mcp_stdio_command(tools=False) -> tuple[str, list[str]]:
     """Command that starts the bundled bioinformatics MCP server over stdio."""
     if getattr(sys, "frozen", False):
-        return sys.executable, ["--mcp-bio"]
-    return sys.executable, [str(Path(__file__).resolve().parent / "bio_mcp.py")]
+        return sys.executable, ["--mcp-tools" if tools else "--mcp-bio"]
+    return sys.executable, [str(Path(__file__).resolve().parent / ("bio_tools_mcp.py" if tools else "bio_mcp.py"))]
 
 
 def _ensure_dsh_bio_mcp(home: Path) -> None:
@@ -315,8 +315,12 @@ def _ensure_dsh_bio_mcp(home: Path) -> None:
         "        transport: stdio\n"
         f"        command: {json.dumps(cmd)}\n"
         f"        args: {json.dumps(args)}\n"
+        f"        env: {json.dumps({'YCFS_DATA_DIR': str(config.DATA_DIR)})}\n"
         "# <<< ycfs-managed-bio-mcp <<<\n"
     )
+    tools_cmd, tools_args = _mcp_stdio_command(True)
+    block = block.replace("# <<< ycfs-managed-bio-mcp <<<", "    - id: ycfs-bio-tools-mcp\n      name: '@deepseek-ai/dsh-mcp-client'\n      config:\n        serverName: bio-tools\n        transport: stdio\n        command: " + json.dumps(tools_cmd) + "\n        args: " + json.dumps(tools_args) + "\n# <<< ycfs-managed-bio-mcp <<<")
+    block = block.replace('# <<< ycfs-managed-bio-mcp <<<', '        env: ' + json.dumps({'YCFS_DATA_DIR':str(config.DATA_DIR)}) + '\n# <<< ycfs-managed-bio-mcp <<<')
     try:
         path.write_text(text.rstrip() + "\n" + block, encoding="utf-8")
     except OSError:
@@ -328,7 +332,10 @@ def _ensure_claude_mcp_config() -> Path:
     path = config.DATA_DIR / "mcp-claude.json"
     cmd, args = _mcp_stdio_command()
     try:
-        data = {"mcpServers": {"bio": {"command": cmd, "args": args}}}
+        tools_cmd, tools_args = _mcp_stdio_command(True)
+        data = {"mcpServers": {"bio": {"command": cmd, "args": args}, "bio-tools": {"command":tools_cmd,"args":tools_args}}}
+        for server in data['mcpServers'].values():
+            server['env'] = {'YCFS_DATA_DIR':str(config.DATA_DIR)}
         path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     except OSError:
         pass

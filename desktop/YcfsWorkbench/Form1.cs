@@ -96,6 +96,8 @@ public partial class Form1 : Form
         if (!string.IsNullOrEmpty(magpieKey)) psi.Environment["MAGPIE_GATEWAY_KEY"] = magpieKey;
         var magpieUrl = Environment.GetEnvironmentVariable("MAGPIE_BASE_URL");
         if (!string.IsNullOrEmpty(magpieUrl)) psi.Environment["MAGPIE_BASE_URL"] = magpieUrl;
+        var localExec = Environment.GetEnvironmentVariable("YCFS_ENABLE_LOCAL_EXECUTION");
+        psi.Environment["YCFS_ENABLE_LOCAL_EXECUTION"] = string.IsNullOrEmpty(localExec) ? "1" : localExec;
 
         _backend = Process.Start(psi);
         var localUrl = $"http://127.0.0.1:{port}/";

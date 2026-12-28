@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   compute TEXT NOT NULL DEFAULT 'local',
   agent_auto INTEGER NOT NULL DEFAULT 0,
   selected_skills TEXT NOT NULL DEFAULT '[]',
+  work_dir TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -116,6 +117,9 @@ CREATE TABLE IF NOT EXISTS ssh_hosts (
   port INTEGER NOT NULL DEFAULT 22,
   username TEXT NOT NULL DEFAULT '',
   identity_file TEXT NOT NULL DEFAULT '',
+  work_dir TEXT NOT NULL DEFAULT '',
+  conda_env TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS tasks (
@@ -184,6 +188,23 @@ CREATE TABLE IF NOT EXISTS literature_reports (
   created_at TEXT NOT NULL,
   FOREIGN KEY(project_id) REFERENCES literature_projects(id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS rag_docs (
+ id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, title TEXT NOT NULL, source_type TEXT NOT NULL,
+ source_ref TEXT NOT NULL DEFAULT '', char_count INTEGER NOT NULL DEFAULT 0, chunk_count INTEGER NOT NULL DEFAULT 0,
+ created_at TEXT NOT NULL, FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS rag_chunks (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, doc_id TEXT NOT NULL, chunk_index INTEGER NOT NULL, text TEXT NOT NULL,
+ tokens TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, FOREIGN KEY(doc_id) REFERENCES rag_docs(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS rag_docs_user ON rag_docs(user_id);
+CREATE INDEX IF NOT EXISTS rag_chunks_doc ON rag_chunks(doc_id);
+CREATE TABLE IF NOT EXISTS api_providers (
+ id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, name TEXT NOT NULL, base_url TEXT NOT NULL, api_key TEXT NOT NULL,
+ model TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL,
+ FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -236,6 +257,14 @@ def init_db() -> None:
     config.UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
     conn = connect()
     conn.executescript(SCHEMA)
+    ssh_columns = {r['name'] for r in conn.execute('PRAGMA table_info(ssh_hosts)')}
+    for column in ('work_dir', 'conda_env', 'note'):
+        if column not in ssh_columns:
+            conn.execute(f"ALTER TABLE ssh_hosts ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+    session_columns = {r['name'] for r in conn.execute('PRAGMA table_info(sessions)')}
+    if 'work_dir' not in session_columns:
+        conn.execute("ALTER TABLE sessions ADD COLUMN work_dir TEXT NOT NULL DEFAULT ''")
+    conn.commit()
     # Every skill is included and usable: no paid tiers, no bit pricing.
     conn.execute("UPDATE skills SET price=0 WHERE price<>0")
     # Additive migration for existing local databases.

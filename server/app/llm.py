@@ -42,19 +42,26 @@ async def list_models() -> list[dict]:
 
 
 async def stream_chat(messages: list[dict], model: str, temperature: float = 0.7) -> AsyncIterator[dict]:
+    async for event in stream_chat_custom(messages, config.MAGPIE_BASE_URL, config.MAGPIE_API_KEY, model, temperature):
+        yield event
+
+
+async def stream_chat_custom(messages: list[dict], base_url: str, api_key: str, model: str, temperature: float = 0.7) -> AsyncIterator[dict]:
+    headers = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
     payload = {
         "model": model,
         "messages": messages,
         "stream": True,
         "temperature": temperature,
     }
-    url = f"{config.MAGPIE_BASE_URL}/chat/completions"
+    url = base_url.rstrip("/") + "/chat/completions"
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(180.0, connect=10.0)) as client:
-            async with client.stream("POST", url, headers=_headers(), json=payload) as r:
+            async with client.stream("POST", url, headers=headers, json=payload) as r:
                 if r.status_code >= 400:
-                    body = (await r.aread()).decode("utf-8", errors="replace")[:1000]
-                    raise LLMError(f"Magpie HTTP {r.status_code}: {body}")
+                    raise LLMError(f"Provider HTTP {r.status_code}")
                 async for line in r.aiter_lines():
                     line = line.strip()
                     if not line:
@@ -67,6 +74,10 @@ async def stream_chat(messages: list[dict], model: str, temperature: float = 0.7
                         obj = json.loads(line)
                     except Exception:
                         continue
+                    if not isinstance(obj, dict):
+                        continue
+                    if obj.get('error'):
+                        raise LLMError('Provider returned a streaming error')
                     usage = obj.get("usage")
                     if usage:
                         yield {"type": "usage", "data": usage}
@@ -83,4 +94,4 @@ async def stream_chat(messages: list[dict], model: str, temperature: float = 0.7
     except LLMError:
         raise
     except Exception as e:
-        raise LLMError(f"Magpie 连接失败: {e}") from e
+        raise LLMError(f"Provider 连接失败 ({type(e).__name__})") from e

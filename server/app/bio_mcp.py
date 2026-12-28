@@ -703,6 +703,33 @@ TOOLS: list[dict] = [
     },
 ]
 
+async def tool_ensembl_sequence(args):
+    identifier = str(args.get('ensembl_id', ''))
+    if not re.fullmatch(r'[A-Za-z0-9_.-]+', identifier): raise ValueError('Invalid Ensembl id')
+    kind = args.get('type', 'genomic')
+    if kind not in ('genomic','cdna','cds','protein'): raise ValueError('Invalid sequence type')
+    data = await _get_json('https://rest.ensembl.org/sequence/id/'+identifier, {'type':kind}, {'Accept':'application/json'})
+    if args.get('format')=='fasta':
+        return {'id':identifier,'fasta_text':'>'+str(data.get('id',identifier))+'\n'+data.get('seq','')+'\n'}
+    return data
+
+
+async def tool_kegg_get_pathway(args):
+    identifier = str(args.get('pathway_id',''))
+    if not re.fullmatch(r'(?:path:)?[A-Za-z]{2,4}\d{5}',identifier): raise ValueError('Invalid KEGG pathway id')
+    text = await _get_text('https://rest.kegg.jp/get/'+identifier)
+    fields={}; key=''
+    for line in text.splitlines():
+        if line[:12].strip(): key=line[:12].strip()
+        fields.setdefault(key,[]).append(line[12:].strip())
+    genes=[v for v in fields.get('GENE',[]) if re.match(r'\d+\s',v)]
+    return {'id':identifier,'name':' '.join(fields.get('NAME',[])), 'description':' '.join(fields.get('DESCRIPTION',[])), 'class':' '.join(fields.get('CLASS',[])), 'genes_count':len(genes),'sample_genes':genes[:20]}
+
+
+TOOLS.extend([
+    {'name':'ensembl_sequence','description':'Fetch DNA, cDNA, CDS or protein sequence; compose with FASTA tools.', 'inputSchema':{'type':'object','properties':{'ensembl_id':{'type':'string'},'type':{'type':'string','enum':['genomic','cdna','cds','protein']},'format':{'type':'string','enum':['json','fasta']}},'required':['ensembl_id']},'handler':tool_ensembl_sequence},
+    {'name':'kegg_get_pathway','description':'Read KEGG pathway details and sample genes.', 'inputSchema':{'type':'object','properties':{'pathway_id':{'type':'string'}},'required':['pathway_id']},'handler':tool_kegg_get_pathway}
+])
 TOOL_MAP = {t["name"]: t for t in TOOLS}
 
 

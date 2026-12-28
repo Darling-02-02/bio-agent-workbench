@@ -14,6 +14,8 @@ export type Session = {
   compute: string;
   agent_auto: boolean;
   selected_skills: string[];
+  work_dir?: string;
+  effective_work_dir?: string;
   created_at?: string;
   updated_at?: string;
 };
@@ -64,6 +66,8 @@ export type ModelInfo = {
 };
 
 export type ComputeInfo = {
+  kind?: string;
+  host_id?: string;
   id: string;
   label: string;
   note?: string;
@@ -142,3 +146,7 @@ export type ToastItem = {
   text: string;
   type?: "info" | "warn" | "bad" | "ok";
 };
+
+export type SshHost = { id: string; name: string; alias?: string; host: string; port: number; username: string; identity_file: string; source: "manual" | "config"; work_dir: string; conda_env: string; note: string; proxyjump?: string };
+export type SshProbe = { ok: boolean; latency_ms: number; system: Record<string, string>; tools: {name: string; available: boolean; path: string}[]; conda_envs: string[]; tbtools_jars: string[]; raw_error?: string };
+export type RemoteEntry = {name: string; is_dir: boolean; size: number; mtime: number; perms: string};

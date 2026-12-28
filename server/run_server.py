@@ -12,7 +12,14 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=int(os.environ.get("YCFS_PORT", "8000")))
     parser.add_argument("--data-dir", default="")
     parser.add_argument("--mcp-bio", action="store_true", help="serve the bundled bioinformatics MCP on stdio")
+    parser.add_argument("--mcp-tools", action="store_true")
     args = parser.parse_args()
+    if args.data_dir:
+        os.environ["YCFS_DATA_DIR"] = args.data_dir
+    if args.mcp_tools:
+        from app.bio_tools_mcp import main as tools_main
+        tools_main()
+        return
     if args.mcp_bio:
         from app.bio_mcp import main as mcp_main
 

@@ -1,3 +1,4 @@
+import MarkdownView from "./MarkdownView";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, post } from "../api";
 import type { ComputeInfo, Message, ModelInfo, Session, Skill, ToastItem, User } from "../types";
@@ -17,6 +18,9 @@ type Props = {
   onRefreshSessions: () => Promise<Session[]>;
   onRefreshUser: () => Promise<void>;
   notify: (text: string, type?: ToastItem["type"]) => void;
+  onOpenWorkspace: () => void;
+  onSendToCoder: (code: string, language: string) => void;
+  onNavigate: (view: string) => void;
   pendingPrompt: string;
   onConsumePendingPrompt: () => void;
 };
@@ -32,6 +36,50 @@ function fmtTime(s?: string) {
 
 export default function ChatView(props: Props) {
   const { session, sessions, models, computes, skills, notify } = props;
+  const [attachments, setAttachments] = useState<string[]>([]);
+  const [useRag, setUseRag] = useState(false);
+  const [fileOpen, setFileOpen] = useState(false);
+  const [files, setFiles] = useState<{path: string; name: string}[]>([]);
+  const [recommendations, setRecommendations] = useState<(Skill & {matched_terms: string[]})[]>([]);
+  const [report, setReport] = useState<{markdown: string; path: string | null} | null>(null);
+  const [reportBusy, setReportBusy] = useState(false);
+  const [recommendBusy, setRecommendBusy] = useState(false);
+  const uploadRef = useRef<HTMLInputElement>(null);
+  useEffect(() => { setAttachments([]); setFiles([]); setFileOpen(false); setReport(null); setRecommendations([]); }, [session?.id, session?.effective_work_dir]);
+  async function loadFiles() {
+    if (!session) return;
+    try { const r = await api<{files: {path: string; name: string}[]}>(`/api/files?session_id=${encodeURIComponent(session.id)}`); setFiles(r.files); }
+    catch (e: any) { notify(e.message, "bad"); }
+  }
+  function toggleAttachment(path: string) { setAttachments(a => a.includes(path) ? a.filter(p => p !== path) : a.length < 20 ? [...a, path] : a); }
+  async function uploadFile(file: File) {
+    if (!session) return;
+    try { const fd = new FormData(); fd.append("file", file); const uploaded = await post<{file: {name: string}}>(`/api/files/upload?session_id=${encodeURIComponent(session.id)}`, fd); const path = "uploads/" + uploaded.file.name; setAttachments(a => a.includes(path) || a.length >= 20 ? a : [...a,path]); await loadFiles(); notify("上传成功，文件已加入引用列表（最多 20 个）", "ok"); setFileOpen(true); }
+    catch (e: any) { notify(e.message, "bad"); }
+  }
+  async function recommend() {
+    setRecommendBusy(true);
+    try { const r = await post<{skills: (Skill & {matched_terms: string[]})[]}>("/api/skills/recommend", {query: input, limit: 6}); setRecommendations(r.skills); if (!r.skills.length) notify("没有匹配的技能", "info"); }
+    catch (e: any) { notify(e.message, "bad"); } finally { setRecommendBusy(false); }
+  }
+  async function saveCode(content: string, lang: string) {
+    if (!session) return;
+    const defaults: Record<string,string> = {python: "scripts/analysis.py", r: "scripts/plot.R", bash: "scripts/run.sh", javascript: "scripts/analysis.js"};
+    const path = window.prompt("保存到当前工作区（相对路径；已有文件将覆盖）", defaults[lang] || "scripts/code.txt");
+    if (!path) return;
+    try { const r = await post<{path: string}>("/api/files/save-text", {session_id: session.id, path, content}); notify("已保存：" + r.path, "ok"); }
+    catch (e: any) { notify(e.status === 403 ? "保存被执行开关拦截：请启用本地执行权限。" : e.message, "bad"); }
+  }
+  async function generateReport() {
+    if (!session) return;
+    setReportBusy(true);
+    try { setReport(await post(`/api/sessions/${encodeURIComponent(session.id)}/report`, {format: "markdown", save_to_workspace: true})); }
+    catch (e: any) { notify(e.message, "bad"); } finally { setReportBusy(false); }
+  }
+  async function copyText(text: string) { try { await navigator.clipboard.writeText(text); notify("已复制", "ok"); } catch { notify("复制失败，请检查剪贴板权限", "bad"); } }
+  const workspacePath = session?.effective_work_dir || session?.work_dir || "默认工作区";
+  const workspaceName = workspacePath.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || workspacePath;
+  const workspaceButton = <button className="btn sm primary" disabled={!session} title={workspacePath} onClick={props.onOpenWorkspace} >📁 工作区 · {workspaceName}</button>;
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [running, setRunning] = useState(false);
@@ -42,6 +90,13 @@ export default function ChatView(props: Props) {
   const [compute, setCompute] = useState(session?.compute || "local");
   const [auto, setAuto] = useState(!!session?.agent_auto);
   const [skillOpen, setSkillOpen] = useState(false);
+  const [skillQuery, setSkillQuery] = useState("");
+  const [skillCategory, setSkillCategory] = useState("");
+  const [selectedOnly, setSelectedOnly] = useState(false);
+  const [skillLimit, setSkillLimit] = useState(60);
+  const filteredSkills = useMemo(() => skills.filter(s => (!skillCategory || s.category === skillCategory) && (!selectedOnly || session?.selected_skills.includes(s.id)) && (s.name + " " + s.description + " " + s.tags.join(" ")).toLowerCase().includes(skillQuery.toLowerCase())), [skills, skillQuery, skillCategory, selectedOnly, session?.selected_skills]);
+  useEffect(() => setRecommendations([]), [input]);
+  useEffect(() => setSkillLimit(60), [skillQuery, skillCategory, selectedOnly]);
   const esRef = useRef<EventSource | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
 
@@ -208,6 +263,8 @@ export default function ChatView(props: Props) {
         compute,
         skills: session.selected_skills,
         agent_auto: auto,
+        attachments,
+        use_rag: useRag,
       });
       setRunId(r.run_id);
       attachStream(r.run_id, session.id);
@@ -260,6 +317,8 @@ export default function ChatView(props: Props) {
 
   return (
     <div className="chat-layout">
+      {report && <div className="enhancement-modal-backdrop" onClick={() => setReport(null)}><section className="card enhancement-modal" role="dialog" aria-modal="true" aria-label="科研报告预览" onClick={e => e.stopPropagation()}><div className="row wrap"><h2>科研报告预览</h2><button className="btn" onClick={() => setReport(null)}>关闭</button><button className="btn" onClick={() => copyText(report.markdown)}>复制全文</button><button className="btn primary" onClick={() => {const url = URL.createObjectURL(new Blob([report.markdown], {type:"text/markdown;charset=utf-8"})); const a = document.createElement("a"); a.href=url; a.download=report.path?.split("/").pop() || "report.md"; a.click(); window.setTimeout(() => URL.revokeObjectURL(url),1000);}}>下载 Markdown</button></div><p className="muted">保存路径：{report.path || "未保存"}</p><MarkdownView text={report.markdown} onSendToCoder={props.onSendToCoder} onSaveToWorkspace={saveCode} /></section></div>}
+
       <aside className="session-side">
         <div className="side-head">
           <button className="btn primary" onClick={props.onNewSession}>＋ 新建对话</button>
@@ -301,8 +360,8 @@ export default function ChatView(props: Props) {
             <b>{session?.title || "灵敏度加满的工作台"}</b>
             <span className="muted small"> · {model} · {compute === "local" ? "本机" : compute}</span>
           </div>
-          <div className="chat-head-right">
-            <span className="chip">tick #{tick}</span>
+          <div className="chat-head-right">{workspaceButton}<label className="ctrl-label">Agent / 模型<select value={model} onChange={e => changeModel(e.target.value)}>{[false,true].map(custom => <optgroup key={String(custom)} label={custom ? "自定义 API 线路" : "本机 Agent CLI"}>{modelOptions.filter(m => m.id.startsWith("api:") === custom).map(m => <option key={m.id} value={m.id} disabled={m.available === false}>{m.label || m.id}</option>)}</optgroup>)}</select></label>
+            <label className="ctrl-label">算力<select value={compute} onChange={e => changeCompute(e.target.value)}>{computes.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label><button className="btn sm" onClick={() => setSkillOpen(v => !v)}>技能 {selectedSkillObjects.length}</button><label className="check-label"><input type="checkbox" checked={useRag} onChange={e => setUseRag(e.target.checked)} />知识库 RAG</label><label className="check-label"><input type="checkbox" checked={auto} onChange={toggleAuto} />自动执行</label><span className="chip">tick #{tick}</span>{compute.startsWith("ssh:") && <span className="chip ok">{computes.find(c => c.id === compute)?.label || "SSH"}</span>}
             <span className={"chip " + (running ? "warn" : "ok")}>{running ? "SSE streaming…" : "idle"}</span>
           </div>
         </div>
@@ -336,7 +395,7 @@ export default function ChatView(props: Props) {
                   </details>
                 )}
                 <div className="msg-content">
-                  {m.content || (running && m.role === "assistant" ? "正在生成…" : "")}
+                  {m.role === "assistant" ? <MarkdownView onSendToCoder={props.onSendToCoder} onSaveToWorkspace={saveCode} text={m.content || (running ? "正在生成…" : "")} /> : m.content}
                 </div>
               </div>
             </div>
@@ -346,22 +405,17 @@ export default function ChatView(props: Props) {
 
         <div className="composer">
           <div className="ctrl-bar">
+            {workspaceButton}
             <label className="ctrl-label">
-              Agent
+              Agent / 模型
               <select value={model} onChange={(e) => changeModel(e.target.value)}>
-                {modelOptions.map((m) => (
-                  <option key={m.id} value={m.id} disabled={m.available === false}>
-                    {m.label || m.id}{m.available === false ? "（不可用）" : ""}
-                  </option>
-                ))}
+                {[false,true].map(custom => <optgroup key={String(custom)} label={custom ? "自定义 API 线路" : "本机 Agent CLI"}>{modelOptions.filter(m => m.id.startsWith("api:") === custom).map(m => <option key={m.id} value={m.id} disabled={m.available === false}>{m.label || m.id}</option>)}</optgroup>)}
               </select>
             </label>
             <label className="ctrl-label">
               算力
               <select value={compute} onChange={(e) => changeCompute(e.target.value)}>
-                {computes.map((c) => (
-                  <option key={c.id} value={c.id}>{c.label}</option>
-                ))}
+                {[false, true].map(remote => <optgroup key={String(remote)} label={remote ? "个人 SSH 主机" : "本机算力"}>{computes.filter(c => c.id.startsWith("ssh:") === remote).map(c => <option key={c.id} value={c.id}>{c.label}</option>)}</optgroup>)}
               </select>
             </label>
             <div className="skill-picker-wrap">
@@ -374,8 +428,9 @@ export default function ChatView(props: Props) {
                     <b>按对话挂载技能</b>
                     <button className="link-btn" onClick={() => setSkillOpen(false)}>关闭</button>
                   </div>
+                  <div className="skill-filters"><input aria-label="搜索技能" placeholder="搜索技能名称、描述或标签" value={skillQuery} onChange={e => setSkillQuery(e.target.value)} /><select aria-label="技能分类" value={skillCategory} onChange={e => setSkillCategory(e.target.value)}><option value="">全部分类</option>{Array.from(new Set(skills.map(s => s.category))).sort().map(c => <option key={c}>{c}</option>)}</select><label className="check-label"><input type="checkbox" checked={selectedOnly} onChange={e => setSelectedOnly(e.target.checked)} />仅已选</label><small>{filteredSkills.length} 项匹配</small></div>
                   <div className="pop-list">
-                    {skills.map((s) => {
+                    {filteredSkills.slice(0,skillLimit).map((s) => {
                       const on = session?.selected_skills.includes(s.id);
                       return (
                         <label key={s.id} className="pop-item">
@@ -387,10 +442,13 @@ export default function ChatView(props: Props) {
                         </label>
                       );
                     })}
+                    {filteredSkills.length > skillLimit && <button className="btn" onClick={() => setSkillLimit(v => v + 60)}>显示更多（剩余 {filteredSkills.length - skillLimit}）</button>}
+                    {!filteredSkills.length && <div className="empty">没有匹配技能</div>}
                   </div>
                 </div>
               )}
             </div>
+            <label className="check-label"><input type="checkbox" checked={useRag} onChange={e => setUseRag(e.target.checked)} / >知识库 RAG</label>
             <label className="check-label">
               <input type="checkbox" checked={auto} onChange={toggleAuto} />
               自动执行
@@ -398,6 +456,15 @@ export default function ChatView(props: Props) {
             <span className="muted small">{auto ? "自动执行已开启（使用 auto 场景提示词）" : "自动执行未开启"}</span>
           </div>
 
+          <div className="row wrap attachment-tools">
+            <button className="btn sm" disabled={!session} onClick={() => {setFileOpen(!fileOpen); if (!fileOpen) loadFiles();}}>📎 引用文件 · {attachments.length}/20</button>
+            <button className="btn sm" disabled={!session} onClick={() => uploadRef.current?.click()}>↑ 上传文件</button>
+            <input hidden type="file" ref={uploadRef} onChange={e => {const file = e.target.files?.[0]; if (file) uploadFile(file); e.target.value = "";}} />
+            {input.trim() && <button className="btn sm" disabled={recommendBusy} onClick={recommend}>{recommendBusy ? "推荐中…" : "✨ 推荐技能"}</button>}
+          </div>
+          {fileOpen && <div className="attachment-list">{files.map(f => <label key={f.path} className="check-label"><input type="checkbox" checked={attachments.includes(f.path)} disabled={!attachments.includes(f.path) && attachments.length >= 20} onChange={() => toggleAttachment(f.path)} />{f.path}</label>)}{!files.length && <div className="muted">当前工作区没有可引用文件</div>}</div>}
+          <div className="row wrap">{attachments.map(path => <button className="chip-btn on" key={path} onClick={() => toggleAttachment(path)} title="移除附件">{path} ×</button>)}</div>
+          <div className="row wrap">{recommendations.map(s => <button className={"chip-btn" + (session?.selected_skills.includes(s.id) ? " on" : "")} key={s.id} title={s.description} onClick={() => props.onToggleSkill(s.id)}>{session?.selected_skills.includes(s.id) ? "✓ " : "+ "}{s.name} · {s.matched_terms.join("、")}</button>)}</div>
           <textarea
             value={input}
             onChange={(e) => setInput(e.target.value)}
@@ -413,10 +480,10 @@ export default function ChatView(props: Props) {
 
           <div className="composer-foot">
             <div className="quick-btns">
-              <button className="quick" onClick={() => notify("分析流程：可用「代码者 / 任务」组合执行")}>分析流程</button>
-              <button className="quick" onClick={() => notify("定时任务：当前版本在「任务」页查看执行历史")}>定时任务</button>
-              <button className="quick" onClick={() => notify("总结并生成报告：可把会话内容复制到代码者生成 Markdown")}>总结并生成报告</button>
-              <button className="quick" onClick={() => notify("发布为教案：复刻版暂未开放内容市场")}>发布为教案</button>
+              <button className="quick" onClick={() => props.onNavigate("coder")}>代码者</button>
+              <button className="quick" onClick={() => props.onNavigate("tasks")}>任务</button>
+              <button className="quick" onClick={generateReport} disabled={!session || reportBusy}>{reportBusy ? "生成报告中…" : "📄 总结并生成报告"}</button>
+              <button className="quick" onClick={() => props.onNavigate("literature")}>RAG库速递</button>
             </div>
             <div className="composer-actions">
               {running ? (

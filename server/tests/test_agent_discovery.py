@@ -4,7 +4,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from app import agents
+from app import agents, config
+import json
 
 
 class AgentDiscovery(unittest.TestCase):
@@ -40,11 +41,21 @@ class AgentDiscovery(unittest.TestCase):
             text = (resolved / "cordis.patch.yml").read_text(encoding="utf-8")
             self.assertIn("# >>> ycfs-managed-bio-mcp >>>", text)
             self.assertIn("id: ycfs-bio-mcp", text)
+            self.assertIn("id: ycfs-bio-tools-mcp", text)
+            self.assertIn("bio_tools_mcp.py", text)
             self.assertIn("@deepseek-ai/dsh-mcp-client", text)
             with patch.dict(os.environ, {"YCFS_AGENT_DSH_HOME": str(home)}):
                 agents._prepare_dsh_home()
             again = (resolved / "cordis.patch.yml").read_text(encoding="utf-8")
             self.assertEqual(again.count("id: ycfs-bio-mcp"), 1)
+            self.assertEqual(again.count("id: ycfs-bio-tools-mcp"), 1)
+
+    def test_claude_has_both_servers(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(config,'DATA_DIR',Path(tmp)):
+            path=agents._ensure_claude_mcp_config()
+            servers=json.loads(path.read_text(encoding='utf-8'))['mcpServers']
+            self.assertEqual(set(servers),{'bio','bio-tools'})
+            self.assertIn('bio_tools_mcp.py',servers['bio-tools']['args'][0])
 
 
 if __name__ == "__main__":

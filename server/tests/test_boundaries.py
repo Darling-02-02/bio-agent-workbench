@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from contextlib import ExitStack
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch, AsyncMock
 
 import httpx
 
@@ -12,6 +12,46 @@ from app import config, db, main
 
 
 class Boundaries(unittest.IsolatedAsyncioTestCase):
+    async def test_transfer_session_ownership_and_paths(self):
+        hid=(await self.owner.post('/api/ssh/hosts',json={'host':'lab'})).json()['host']['id']
+        ws=main._workspace(self.sid); (ws/'input.fa').write_text('>a\nACGT')
+        upload='/api/ssh/hosts/'+hid+'/upload'; download='/api/ssh/hosts/'+hid+'/download'
+        payload={'session_id':self.sid,'path':'input.fa','remote_dir':'~/bio'}
+        self.assertEqual((await self.owner.post(upload,json=payload)).status_code,403)
+        with patch.dict(os.environ,{'YCFS_ENABLE_LOCAL_EXECUTION':'1'}), patch.object(main.ssh_manager,'upload_to_host',new=AsyncMock(return_value={'ok':True})) as send, patch.object(main.ssh_manager,'download_from_host',new=AsyncMock(return_value={'ok':True})):
+            self.assertTrue((await self.owner.post(upload,json=payload)).json()['ok'])
+            self.assertEqual((await self.other.post(upload,json=payload)).status_code,404)
+            self.assertEqual((await self.owner.post(upload,json={**payload,'path':'../../app.db'})).status_code,400)
+            response=await self.owner.post(upload,data={'session_id':self.sid,'remote_dir':'~/bio'},files={'file':('test.fa',b'>a\nGC')})
+            response.raise_for_status(); self.assertEqual(send.await_count,2)
+            response=await self.owner.post(download,json={'session_id':self.sid,'remote_path':'~/out.fa'})
+            response.raise_for_status(); self.assertTrue(response.json()['path'].startswith('downloads/'))
+            self.assertEqual((await self.owner.post(download,json={'session_id':self.sid,'remote_path':'$(id)'})).status_code,400)
+
+    async def test_ssh_execution_and_management_boundary(self):
+        response=await self.owner.post('/api/ssh/hosts',json={'host':'lab','name':'Lab','work_dir':'~/bio','conda_env':'rna'})
+        response.raise_for_status(); host=response.json()['host']; hid=host['id']
+        payload={'session_id':self.sid,'compute':'ssh:'+hid,'language':'python','code':'print(4)'}
+        for endpoint in ('/api/coder/run','/api/coder/notebook/cell-run'):
+            self.assertEqual((await self.owner.post(endpoint,json=payload)).status_code,403)
+        self.assertEqual((await self.owner.post('/api/mcp/servers',json={'id':'x','command':'python'})).status_code,403)
+        mock_result={'ok':True,'exit_code':0,'stdout':'4\n','stderr':'','duration_ms':1,'cwd':'~/bio'}
+        with patch.dict(os.environ,{'YCFS_ENABLE_LOCAL_EXECUTION':'1'}), patch.object(main.ssh_manager,'run_code',new=AsyncMock(return_value=mock_result)) as run:
+            for endpoint in ('/api/coder/run','/api/coder/notebook/cell-run'):
+                response=await self.owner.post(endpoint,json=payload)
+                response.raise_for_status(); result=response.json()
+                self.assertEqual(result['stdout'],'4\n')
+                task=(await self.owner.get('/api/tasks/'+result['task_id'])).json()['task']
+                self.assertEqual(task['env'],'ssh:Lab')
+            self.assertEqual(run.await_count,2)
+            remote=httpx.AsyncClient(transport=httpx.ASGITransport(app=main.app,client=('192.0.2.5',1)),base_url='http://127.0.0.1',cookies=self.owner.cookies)
+            async with remote:
+                self.assertEqual((await remote.post('/api/coder/run',json=payload)).status_code,403)
+            self.assertEqual((await self.owner.post('/api/coder/run',json=payload,headers={'origin':'https://evil.example'})).status_code,403)
+        computes=(await self.owner.get('/api/models')).json()['computes']
+        self.assertEqual(computes[-1]['host_id'],hid)
+        self.assertEqual((await self.owner.put('/api/ssh/hosts/'+hid,json={'note':'GPU'})).json()['host']['note'],'GPU')
+
     async def asyncSetUp(self):
         scope = ExitStack()
         self.addCleanup(scope.close)

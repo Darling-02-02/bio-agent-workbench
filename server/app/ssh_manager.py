@@ -12,11 +12,149 @@ import os
 import re
 import shutil
 import signal
+import shlex
+import json
 import subprocess
 import time
 from pathlib import Path
 
 SSH_CONFIG = Path.home() / ".ssh" / "config"
+
+
+def validate_path(value, allow_empty=False):
+    value = str(value)
+    if (not value and not allow_empty) or value.startswith('-') or re.search(r'[\x00-\x1f\x7f`$;&|<>\"\'{}()*?!]', value):
+        raise ValueError('Unsafe SSH value or path')
+    return value
+
+
+def remote_shell_path(value):
+    validate_path(value)
+    if value == '~':
+        return '"$HOME"'
+    if value.startswith('~/'):
+        return '"$HOME"/' + shlex.quote(value[2:])
+    return shlex.quote(value)
+
+
+def update_host(conn, host_id, payload):
+    host = find_host(conn, host_id)
+    if not host:
+        raise KeyError('SSH host not found')
+    if host['source'] != 'manual':
+        raise ValueError('SSH config entries are read-only; edit ~/.ssh/config')
+    data = _validate_host_payload({**host, **payload})
+    conn.execute('UPDATE ssh_hosts SET ' + ','.join(k+'=?' for k in data) + ' WHERE id=?', [*data.values(), host_id])
+    conn.commit()
+    return find_host(conn, host_id)
+
+
+def require_host(conn, host_id):
+    host = find_host(conn, host_id)
+    if not host:
+        raise KeyError('SSH host not found')
+    return host
+
+
+BIO_PROGRAMS = 'python3 Rscript java conda mamba samtools bcftools bedtools blastn blastp diamond seqkit fastp hisat2 STAR bowtie2 bwa salmon featureCounts macs2 iqtree mafft hmmer nextflow snakemake'.split()
+
+
+async def probe_host(conn, host_id):
+    host = require_host(conn, host_id)
+    # Tagged sections avoid depending on Python being installed remotely.
+    commands = {'hostname': 'hostname', 'os': 'uname -srm', 'cpu': 'nproc',
+                'memory': 'free -h 2>/dev/null || cat /proc/meminfo', 'disk': 'df -h ~',
+                'gpu': 'command -v nvidia-smi >/dev/null && nvidia-smi --query-gpu=name,memory.total --format=csv,noheader',
+                'conda_envs': 'command -v conda >/dev/null && conda env list',
+                'tbtools_jars': 'find "$HOME" -maxdepth 2 -type f -iname "TBtools*.jar" 2>/dev/null | head -40'}
+    script = '\n'.join('printf "\\n__YCFS_'+key+'__\\n"; '+cmd+'; true' for key, cmd in commands.items())
+    script += '\nprintf "\\n__YCFS_tools__\\n"\n'
+    script += '\n'.join('p=$(command -v '+name+' 2>/dev/null || true); printf "'+name+'\\t%s\\n" "$p"' for name in BIO_PROGRAMS)
+    started = time.perf_counter()
+    res = await _run(build_command(host, script, use_environment=False), 30)
+    sections = {}
+    key = None
+    for line in res['stdout'].splitlines():
+        m = re.fullmatch(r'__YCFS_(\w+)__', line)
+        if m:
+            key = m[1]; sections[key] = []
+        elif key:
+            sections[key].append(line)
+    values = {k: '\n'.join(v).strip() for k, v in sections.items()}
+    tools = []
+    for line in sections.get('tools', []):
+        name, _, path = line.partition('\t')
+        if name in BIO_PROGRAMS:
+            tools.append({'name': name, 'available': bool(path.strip()), 'path': path.strip()})
+    envs = [ln.split()[0] for ln in sections.get('conda_envs', []) if ln.strip() and not ln.startswith('#')]
+    return {'ok': res['exit_code'] == 0 and not res['timed_out'] and bool(sections), 'host_id': host_id,
+            'target': host.get('alias') or host['host'], 'latency_ms': int((time.perf_counter()-started)*1000),
+            'system': {k: values.get(k, '') for k in ('hostname','os','cpu','memory','disk','gpu')},
+            'tools': tools, 'conda_envs': envs, 'tbtools_jars': sections.get('tbtools_jars', []), 'raw_error': res['stderr'][-8000:]}
+
+
+async def list_remote_files(conn, host_id, path='~'):
+    host = require_host(conn, host_id)
+    path = validate_path(path)
+    # GNU find uses NUL delimiters, preserving spaces and newlines in filenames.
+    command = 'find ' + remote_shell_path(path) + ' -mindepth 1 -maxdepth 1 -printf "%f\\0%y\\0%s\\0%T@\\0%M\\0"'
+    res = await _run(build_command(host, command, use_environment=False), 20)
+    fields = res['stdout'].split('\0')
+    entries = [{'name': fields[i], 'is_dir': fields[i+1]=='d', 'size': int(fields[i+2]), 'mtime': float(fields[i+3]), 'perms': fields[i+4]} for i in range(0,len(fields)-1,5)]
+    return {'ok': res['exit_code']==0 and not res['timed_out'], 'path': path, 'entries': entries, 'error': res['stderr']}
+
+
+def build_scp_command(host, local_path, remote_path, download=False):
+    _validate_host_payload({**host, 'host': host.get('host') or host.get('alias')})
+    remote_path = validate_path(remote_path)
+    exe = shutil.which('scp')
+    if not exe:
+        raise RuntimeError('OpenSSH scp is unavailable')
+    target = host.get('alias') if host.get('source')=='config' else ((host.get('username')+'@') if host.get('username') else '') + host['host']
+    validate_path(target)
+    cmd = [exe, *_OPTS]
+    if host.get('source') != 'config':
+        cmd += ['-P', str(host.get('port') or 22)]
+    if host.get('identity_file') and host.get('source')!='config':
+        cmd += ['-i', os.path.expanduser(host['identity_file'])]
+    remote = target + ':' + remote_path
+    local = str(Path(local_path).resolve())
+    return cmd + ([remote, local] if download else [local, remote])
+
+
+async def upload_to_host(conn, host_id, local_path, remote_dir):
+    if not Path(local_path).is_file():
+        raise ValueError('Local upload file not found')
+    remote_dir = validate_path(remote_dir).rstrip('/') + '/'
+    res = await _run(build_scp_command(require_host(conn, host_id), local_path, remote_dir), 120)
+    return {'ok': res['exit_code']==0 and not res['timed_out'], **res}
+
+
+async def download_from_host(conn, host_id, remote_path, local_dest):
+    res = await _run(build_scp_command(require_host(conn, host_id), local_dest, remote_path, True), 120)
+    return {'ok': res['exit_code']==0 and not res['timed_out'], **res}
+
+
+async def run_code(conn, host_id, code, language, timeout=30, stop=None):
+    host = require_host(conn, host_id)
+    command = {'python':'python3 -', 'r':'Rscript -', 'bash':'bash -s', 'javascript':'node -', 'js':'node -'}.get(language)
+    if not command:
+        raise ValueError('Unsupported remote language')
+    started = time.perf_counter()
+    proc = await asyncio.create_subprocess_exec(*build_command(host, command), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, start_new_session=os.name!='nt')
+    io = asyncio.create_task(proc.communicate(code.encode('utf-8')))
+    signal_task = asyncio.create_task(stop.wait()) if stop else None
+    timed_out = stopped = False
+    try:
+        done, _ = await asyncio.wait({io, *([signal_task] if signal_task else [])}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
+        if io not in done:
+            stopped = bool(signal_task and signal_task in done); timed_out = not stopped
+            _kill_tree(proc)
+        out, err = await io
+    finally:
+        if signal_task: signal_task.cancel()
+        if proc.returncode is None: _kill_tree(proc)
+    return {'ok': proc.returncode==0 and not (timed_out or stopped), 'exit_code': proc.returncode, 'stdout': out.decode('utf-8',errors='replace')[-20000:], 'stderr': err.decode('utf-8',errors='replace')[-20000:], 'duration_ms': int((time.perf_counter()-started)*1000), 'cwd': host.get('work_dir') or '~', 'timed_out': timed_out, 'stopped': stopped}
 
 _OPTS = [
     "-o", "BatchMode=yes",
@@ -51,6 +189,9 @@ def parse_ssh_config(text: str) -> list[dict]:
                 hosts.append(entry)
                 current.append(entry)
             continue
+        if key == "match":
+            current = []
+            continue
         for entry in current:
             if key == "hostname":
                 entry["hostname"] = value
@@ -61,6 +202,8 @@ def parse_ssh_config(text: str) -> list[dict]:
                     entry["port"] = int(value)
                 except ValueError:
                     pass
+            elif key == "proxyjump":
+                entry["proxyjump"] = value
             elif key == "identityfile":
                 entry["identity_file"] = os.path.expanduser(value.strip('"'))
     return hosts
@@ -84,7 +227,8 @@ def _config_hosts() -> list[dict]:
             "port": h["port"],
             "username": h["user"],
             "identity_file": h["identity_file"],
-            "source": "config",
+            "source": "config", "proxyjump": h.get("proxyjump", ""),
+            "work_dir": "", "conda_env": "", "note": "",
         })
     return out
 
@@ -101,6 +245,7 @@ def _manual_hosts(conn) -> list[dict]:
             "username": r["username"] or "",
             "identity_file": r["identity_file"] or "",
             "source": "manual",
+            **{k: r[k] for k in ("work_dir", "conda_env", "note")},
             "created_at": r["created_at"],
         }
         for r in rows
@@ -147,7 +292,12 @@ def _validate_host_payload(payload: dict) -> dict:
         raise ValueError("用户名不合法")
     if identity_file and identity_file.startswith("-"):
         raise ValueError("密钥路径不合法")
+    for value in (host, username, identity_file, str(payload.get("work_dir") or "").strip(), str(payload.get("conda_env") or "").strip()):
+        validate_path(value, allow_empty=True)
+    if not re.fullmatch(r"[A-Za-z0-9_.:@%\[\]-]+", host) or (username and not re.fullmatch(r"[A-Za-z0-9_.-]+", username)):
+        raise ValueError("Invalid SSH host or username")
     return {
+        **{k: str(payload.get(k) or "").strip() for k in ("work_dir", "conda_env", "note")},
         "name": name or host,
         "host": host,
         "port": port,
@@ -161,11 +311,12 @@ def add_host(conn, payload: dict) -> dict:
     hid = "ssh-" + os.urandom(4).hex()
     now = datetime.now(timezone.utc).isoformat()
     conn.execute(
-        "INSERT INTO ssh_hosts(id,name,host,port,username,identity_file,created_at) VALUES(?,?,?,?,?,?,?)",
-        (hid, data["name"], data["host"], data["port"], data["username"], data["identity_file"], now),
+        "INSERT INTO ssh_hosts(id,name,host,port,username,identity_file,created_at,work_dir,conda_env,note) VALUES(?,?,?,?,?,?,?,?,?,?)",
+        (hid, data["name"], data["host"], data["port"], data["username"], data["identity_file"], now, data["work_dir"], data["conda_env"], data["note"]),
     )
     conn.commit()
     return {
+        **data,
         "id": hid,
         "name": data["name"],
         "alias": "",
@@ -184,7 +335,15 @@ def delete_host(conn, host_id: str) -> bool:
     return cur.rowcount > 0
 
 
-def build_command(host: dict, remote_command: str) -> list[str]:
+def build_command(host: dict, remote_command: str, use_environment: bool = True) -> list[str]:
+    _validate_host_payload({**host, "host": host.get("host") or host.get("alias")})
+    if host.get("alias"):
+        validate_path(host["alias"])
+    if use_environment:
+        if host.get("conda_env"):
+            remote_command = "conda run --no-capture-output -n " + shlex.quote(host["conda_env"]) + " " + remote_command
+        if host.get("work_dir"):
+            remote_command = "cd " + remote_shell_path(host["work_dir"]) + " && " + remote_command
     ssh = ssh_path()
     if not ssh:
         raise RuntimeError("未检测到 ssh 客户端（OpenSSH）")

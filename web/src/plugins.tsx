@@ -42,6 +42,11 @@ export type PluginCtx = {
   refreshSkills: () => Promise<void>;
   refreshMeta: () => Promise<void>;
   sendToChat: (prompt: string) => void;
+  openWorkspacePicker: () => void;
+  sendToCoder: (code: string, language: string) => void;
+  navigate: (view: string) => void;
+  pendingCode: {code: string; language: string} | null;
+  consumePendingCode: () => void;
   pendingPrompt: string;
   consumePendingPrompt: () => void;
 };
@@ -82,6 +87,9 @@ export const PLUGINS: WorkbenchPlugin[] = [
         onRefreshSessions={c.refreshSessions}
         onRefreshUser={c.refreshUser}
         notify={c.notify}
+        onOpenWorkspace={c.openWorkspacePicker}
+        onSendToCoder={c.sendToCoder}
+        onNavigate={c.navigate}
         pendingPrompt={c.pendingPrompt}
         onConsumePendingPrompt={c.consumePendingPrompt}
       />
@@ -105,11 +113,11 @@ export const PLUGINS: WorkbenchPlugin[] = [
   },
   {
     id: "envs",
-    label: "环境",
+    label: "环境与 SSH",
     icon: "▤",
     order: 30,
     description: "基础环境、venv、模板与系统探测",
-    render: (c: PluginCtx) => <EnvsView notify={c.notify} />,
+    render: (c: PluginCtx) => <EnvsView session={c.session} onRefreshMeta={c.refreshMeta} notify={c.notify} />,
   },
   {
     id: "coder",
@@ -117,7 +125,7 @@ export const PLUGINS: WorkbenchPlugin[] = [
     icon: "⌘",
     order: 40,
     description: "跨平台代码执行与 Notebook",
-    render: (c: PluginCtx) => <CoderView session={c.session} notify={c.notify} onRefreshUser={c.refreshUser} />,
+    render: (c: PluginCtx) => <CoderView pendingCode={c.pendingCode} consumePendingCode={c.consumePendingCode} onSendToChat={c.sendToChat} computes={c.computes} session={c.session} notify={c.notify} onRefreshUser={c.refreshUser} onOpenWorkspace={c.openWorkspacePicker} />,
   },
   {
     id: "orchestrate",
@@ -141,7 +149,7 @@ export const PLUGINS: WorkbenchPlugin[] = [
     icon: "▢",
     order: 50,
     description: "会话工作区文件上传、列表与下载",
-    render: (c: PluginCtx) => <FilesView session={c.session} notify={c.notify} />,
+    render: (c: PluginCtx) => <FilesView onSendToChat={c.sendToChat} session={c.session} notify={c.notify} onOpenWorkspace={c.openWorkspacePicker} />,
   },
   {
     id: "literature",

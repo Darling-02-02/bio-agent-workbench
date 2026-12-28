@@ -1,0 +1,80 @@
+import os
+import tempfile
+import unittest
+from contextlib import ExitStack
+from pathlib import Path
+from unittest.mock import patch
+
+import httpx
+
+from app import config, db, main
+
+
+class CustomWorkspaceTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        scope = ExitStack()
+        self.addCleanup(scope.close)
+        root = Path(scope.enter_context(tempfile.TemporaryDirectory()))
+        for key, path in {
+            "DATA_DIR": root, "DB_PATH": root / "test.db",
+            "WORKSPACES_DIR": root / "workspaces", "ENVS_DIR": root / "envs",
+            "UPLOADS_DIR": root / "uploads",
+        }.items():
+            scope.enter_context(patch.object(config, key, path))
+        self.custom_dir = root / "my_bio_project"
+        self.custom_dir.mkdir()
+        (self.custom_dir / "counts.tsv").write_text("gene\tlog2FC\nTP53\t2.5\n", encoding="utf-8")
+        db.init_db()
+        transport = httpx.ASGITransport(app=main.app, client=("127.0.0.1", 9000))
+        self.client = httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1")
+        self.addAsyncCleanup(self.client.aclose)
+        await self.client.post("/api/auth/demo")
+        self.sid = (await self.client.post("/api/sessions", json={})).json()["session"]["id"]
+
+    async def test_workspace_requires_gate_and_switches_files_and_coder(self):
+        with patch.dict(os.environ, {"YCFS_ENABLE_LOCAL_EXECUTION": "0"}):
+            blocked = await self.client.post(f"/api/sessions/{self.sid}/workspace", json={"work_dir": str(self.custom_dir)})
+            self.assertEqual(blocked.status_code, 403)
+            browse_blocked = await self.client.get("/api/fs/browse", params={"path": str(self.custom_dir)})
+            self.assertEqual(browse_blocked.status_code, 403)
+
+        with patch.dict(os.environ, {"YCFS_ENABLE_LOCAL_EXECUTION": "1"}):
+            browsed = await self.client.get("/api/fs/browse", params={"path": str(self.custom_dir.parent)})
+            self.assertEqual(browsed.status_code, 200)
+            self.assertTrue(any(d["name"] == "my_bio_project" for d in browsed.json()["dirs"]))
+
+            mk = await self.client.post("/api/fs/mkdir", json={"parent": str(self.custom_dir), "name": "results"})
+            self.assertEqual(mk.status_code, 200)
+            self.assertTrue((self.custom_dir / "results").is_dir())
+
+            set_res = await self.client.post(
+                f"/api/sessions/{self.sid}/workspace",
+                json={"work_dir": str(self.custom_dir), "set_default": True},
+            )
+            self.assertEqual(set_res.status_code, 200)
+            sess = set_res.json()["session"]
+            self.assertEqual(Path(sess["work_dir"]).resolve(), self.custom_dir.resolve())
+            self.assertEqual(Path(sess["effective_work_dir"]).resolve(), self.custom_dir.resolve())
+
+            files = (await self.client.get("/api/files", params={"session_id": self.sid})).json()
+            self.assertTrue(files["is_custom"])
+            self.assertTrue(any(f["name"] == "counts.tsv" for f in files["files"]))
+
+            run = (await self.client.post(
+                "/api/coder/run",
+                json={"session_id": self.sid, "language": "python", "code": "import os; print(os.getcwd())"},
+            )).json()
+            self.assertTrue(run["ok"])
+            self.assertEqual(Path(run["stdout"].strip()).resolve(), self.custom_dir.resolve())
+
+            # New session inherits default workspace
+            s2 = (await self.client.post("/api/sessions", json={})).json()["session"]
+            self.assertEqual(Path(s2["work_dir"]).resolve(), self.custom_dir.resolve())
+
+            # Reset back to default session workspace
+            reset = (await self.client.post(f"/api/sessions/{self.sid}/workspace", json={"work_dir": ""})).json()["session"]
+            self.assertEqual(reset["work_dir"], "")
+
+
+if __name__ == "__main__":
+    unittest.main()

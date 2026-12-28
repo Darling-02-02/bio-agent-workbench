@@ -1,5 +1,5 @@
 #define AppName "灵敏度加满的工作台"
-#define AppVersion "0.1.0"
+#define AppVersion "0.2.0"
 
 [Setup]
 AppId={{8A2E3F0B-4C1D-4A6B-9F7E-2D5C8B1A0F33}

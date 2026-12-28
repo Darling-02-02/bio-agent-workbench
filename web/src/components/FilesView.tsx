@@ -1,3 +1,4 @@
+import FilePreview from "./FilePreview";
 import { useEffect, useRef, useState } from "react";
 import { api, post } from "../api";
 import type { Session, ToastItem } from "../types";
@@ -7,10 +8,16 @@ type FileItem = { name: string; path: string; size: number; mtime: number };
 export default function FilesView({
   session,
   notify,
+  onOpenWorkspace,
+  onSendToChat,
 }: {
+  onSendToChat: (prompt: string) => void;
   session: Session | null;
   notify: (text: string, type?: ToastItem["type"]) => void;
+  onOpenWorkspace?: () => void;
 }) {
+  const [previewPath, setPreviewPath] = useState("");
+  useEffect(() => {setPreviewPath("");}, [session?.id, session?.effective_work_dir]);
   const [files, setFiles] = useState<FileItem[]>([]);
   const [cwd, setCwd] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -33,7 +40,7 @@ export default function FilesView({
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session?.id]);
+  }, [session?.id, session?.effective_work_dir]);
 
   async function upload(file: File) {
     if (!session) {
@@ -68,6 +75,7 @@ export default function FilesView({
           <p className="muted">会话工作区：上传文件、查看运行产物。路径与「代码者」执行目录一致。</p>
         </div>
         <div className="head-actions">
+          {onOpenWorkspace && <button className="btn" onClick={onOpenWorkspace} disabled={!session}>指定工作区</button>}
           <button className="btn" onClick={load}>刷新</button>
           <button className="btn primary" onClick={() => inputRef.current?.click()} disabled={!session || uploading}>
             {uploading ? "上传中…" : "上传文件"}
@@ -89,17 +97,18 @@ export default function FilesView({
         当前会话：<b>{session?.title || "—"}</b> · 工作区：<code>{cwd || "—"}</code>
       </div>
 
-      <div className="card">
+      <div className="enhancement-split files-split"><div className="card file-list">
         <table className="tbl">
           <thead><tr><th>文件名</th><th>相对路径</th><th>大小</th><th>修改时间</th><th>操作</th></tr></thead>
           <tbody>
             {files.map((f) => (
               <tr key={f.path}>
-                <td>{f.name}</td>
+                <td><button className="link-btn" onClick={() => setPreviewPath(f.path)}>{f.name}</button></td>
                 <td className="mono">{f.path}</td>
                 <td>{fmtSize(f.size)}</td>
                 <td className="muted">{new Date(f.mtime * 1000).toLocaleString("zh-CN", { hour12: false })}</td>
                 <td>
+                  <button className="link-btn" onClick={() => setPreviewPath(f.path)}>预览</button>
                   <a className="link-btn" href={`/api/files/download?session_id=${encodeURIComponent(session?.id || "")}&path=${encodeURIComponent(f.path)}`}>下载</a>
                 </td>
               </tr>
@@ -107,7 +116,7 @@ export default function FilesView({
           </tbody>
         </table>
         {files.length === 0 && <div className="empty">会话工作区还没有文件。上传一个或用「代码者」生成产物。</div>}
-      </div>
+      </div><FilePreview sessionId={session?.id || ""} path={previewPath} notify={notify} onSendToChat={onSendToChat} /></div>
     </div>
   );
 }

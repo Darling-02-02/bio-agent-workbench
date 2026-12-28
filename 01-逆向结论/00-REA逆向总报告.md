@@ -368,13 +368,13 @@ sequenceDiagram
 
 ```powershell
 # 1. REA 分析公开页 JS
-rea analyze-javascript-application "F:\AAA秋招\AAA方向\01生信岗位\rea-YCFS\js" \
-  --detail summary --evidence_output "F:\AAA秋招\AAA方向\01生信岗位\rea-YCFS\evidence-js.json" --format json
+rea analyze-javascript-application "F:\AAA秋招\AAA方向\01生信岗位\01-言出法随逆向\rea-YCFS\js" \
+  --detail summary --evidence_output "F:\AAA秋招\AAA方向\01生信岗位\01-言出法随逆向\rea-YCFS\evidence\evidence-js.json" --format json
 
 # 2. REA 分析登录后 JS
-rea analyze-javascript-application "F:\AAA秋招\AAA方向\01生信岗位\rea-YCFS\js-auth" \
-  --detail summary --evidence_output "F:\AAA秋招\AAA方向\01生信岗位\rea-YCFS\evidence-auth-js.json" --format json
+rea analyze-javascript-application "F:\AAA秋招\AAA方向\01生信岗位\01-言出法随逆向\rea-YCFS\js-auth" \
+  --detail summary --evidence_output "F:\AAA秋招\AAA方向\01生信岗位\01-言出法随逆向\rea-YCFS\evidence\evidence-auth-js.json" --format json
 
 # 3. 提取 API 端点
-node "F:\AAA秋招\AAA方向\01生信岗位\rea-YCFS\analyze-endpoints.mjs"
+node "F:\AAA秋招\AAA方向\01生信岗位\01-言出法随逆向\rea-YCFS\scripts\analyze-endpoints.mjs"
 ```

@@ -1,208 +1,63 @@
-import { useEffect, useMemo, useState } from "react";
-import { api, post } from "../api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api, post, put, del, ApiError } from "../api";
 import type { ToastItem } from "../types";
+import ExecutionGate from "./ExecutionGate";
+import { BIO_SAMPLES, QUICK_TOOLS } from "./mcpSamples";
 
-type McpServer = {
-  id: string;
-  name: string;
-  description: string;
-  builtin: boolean;
-  status: string;
-  error?: string;
-  tools: number;
-};
-
-type McpTool = {
-  server: string;
-  name: string;
-  description: string;
-  inputSchema: {
-    type?: string;
-    properties?: Record<string, any>;
-    required?: string[];
-  };
-};
-
-function sampleArgs(schema: McpTool["inputSchema"]): string {
-  const props = schema?.properties || {};
-  const required = new Set(schema?.required || []);
-  const out: Record<string, any> = {};
-  for (const [key, spec] of Object.entries(props)) {
-    if (!required.has(key) && spec?.default === undefined) continue;
-    if (spec?.default !== undefined) out[key] = spec.default;
-    else if (spec?.type === "array") out[key] = [];
-    else if (spec?.type === "integer" || spec?.type === "number") out[key] = 0;
-    else if (spec?.type === "boolean") out[key] = false;
-    else out[key] = "";
+type Server = {id:string;name:string;description:string;builtin:boolean;status:string;error?:string;tools:number};
+type Spec = {type?:string;default?:unknown;description?:string;enum?:unknown[]};
+type Tool = {server:string;name:string;description:string;inputSchema:{properties?:Record<string,Spec>;required?:string[]}};
+type BioConfig = {tbtools_jar:string;java_path:string;extra_bio_dirs:string[]};
+type Status = {java_available:boolean;java_path:string;java_version:string;tbtools_found:boolean;tbtools_jar:string};
+const keyOf = (t:Tool) => t.server + ":" + t.name;
+function defaults(t:Tool) {return Object.fromEntries(Object.entries(t.inputSchema.properties || {}).filter(([,s]) => s.default !== undefined).map(([k,s]) => [k,s.default]));}
+function pretty(text:string) {try {return JSON.stringify(JSON.parse(text),null,2);} catch {return text;}}
+export default function McpView({notify}: {notify:(text:string,type?:ToastItem["type"])=>void}) {
+  const [servers,setServers] = useState<Server[]>([]), [tools,setTools] = useState<Tool[]>([]);
+  const [filter,setFilter] = useState("all"), [query,setQuery] = useState("");
+  const [activeKey,setActiveKey] = useState("");
+  const [argsText,setArgsText] = useState("{}"), [jsonMode,setJsonMode] = useState(false);
+  const [result,setResult] = useState(""), [ok,setOk] = useState<boolean|null>(null), [elapsed,setElapsed] = useState(0);
+  const [invalidFields,setInvalidFields] = useState<string[]>([]);
+  const [busy,setBusy] = useState(false), [gate,setGate] = useState(false);
+  const [config,setConfig] = useState<BioConfig>({tbtools_jar:"",java_path:"",extra_bio_dirs:[]}), [status,setStatus] = useState<Status|null>(null);
+  const [configs,setConfigs] = useState<Record<string,string>>({});
+  const [external,setExternal] = useState({id:"",name:"",description:"",command:"",args:"",env:""});
+  const invoker = useRef<HTMLDivElement>(null);
+  const active = tools.find(t => keyOf(t) === activeKey);
+  let values: Record<string,unknown> = {}; let jsonValid = true;
+  try {values = JSON.parse(argsText); if(!values || typeof values !== "object" || Array.isArray(values)) throw new Error();} catch {jsonValid = false;}
+  async function act(fn:()=>Promise<void>) {setBusy(true);setGate(false); try {await fn();} catch(e) {if(e instanceof ApiError && e.status===403)setGate(true);notify(e instanceof Error ? e.message : String(e),"bad");} finally {setBusy(false);}}
+  async function load() {const [s,t] = await Promise.all([api<{servers:Server[]}>("/api/mcp/servers"),api<{tools:Tool[]}>("/api/mcp/tools")]);setServers(s.servers);setTools(t.tools);setActiveKey(k => t.tools.some(t => keyOf(t)===k) ? k : t.tools[0] ? keyOf(t.tools[0]) : "");}
+  async function loadBio() {const r = await api<{config:BioConfig;status:Status}>("/api/mcp/bio-tools/config");setConfig(r.config);setStatus(r.status);}
+  useEffect(() => {void act(async () => {const results = await Promise.allSettled([load(),loadBio(),api<{configs:Record<string,string>}>("/api/mcp/client-configs").then(r=>setConfigs(r.configs))]); for(const r of results) if(r.status==="rejected") notify(String(r.reason),"bad");});},[]);
+  const matches = (server:string) => filter === "all" || filter === server || (filter === "external" && !["bio","bio-tools"].includes(server));
+  const filteredTools = useMemo(() => tools.filter(t => matches(t.server) && (t.name+" "+t.description).toLowerCase().includes(query.toLowerCase())),[tools,filter,query]);
+  function choose(t:Tool,sample=false) {setInvalidFields([]);setActiveKey(keyOf(t));setArgsText(JSON.stringify(sample ? {...defaults(t),...BIO_SAMPLES[t.name]} : defaults(t),null,2));setResult("");setOk(null);}
+  function setField(k:string,v:unknown) {const next={...values};if(v===undefined)delete next[k];else next[k]=v;setArgsText(JSON.stringify(next,null,2));}
+  async function copy(text:string) {try {await navigator.clipboard.writeText(text);notify("已复制","ok");} catch {notify("复制失败，请手动选择文本复制","warn");}}
+  async function call() {
+    if(!active || !jsonValid || invalidFields.length) {notify("参数必须是合法 JSON 对象","warn");return;}
+    const missing=(active.inputSchema.required||[]).filter(k => values[k]===undefined || values[k]==="");
+    if(missing.length) {notify("请填写必填参数："+missing.join(", "),"warn");return;}
+    await act(async () => {const start=performance.now(); setResult("");setOk(null);try {const r = await post<{ok:boolean;is_error?:boolean;text:string}>("/api/mcp/call",{server:active.server,tool:active.name,arguments:values});setResult(pretty(r.text));setOk(r.ok && !r.is_error);} catch(e) {setOk(false);setResult(e instanceof Error ? e.message : String(e));throw e;} finally {setElapsed(Math.round(performance.now()-start));}});
   }
-  return JSON.stringify(out, null, 2);
+  return <div className="page mcp-page">
+    <div className="page-head"><div><h2>生信 MCP & TBtools 软件中心</h2><p className="muted">数据库检索、序列分析与生信软件，汇聚在同一个工作台。</p></div><button className="btn" disabled={busy} onClick={()=>act(async()=>{await post("/api/mcp/refresh",{});await load();await loadBio();})}>{busy ? "处理中…" : "刷新服务"}</button></div>
+    {gate && <ExecutionGate />}
+    <div className="mode-tabs">{[["all","全部"],["bio","数据库 MCP"],["bio-tools","TBtools & 生信软件"],["external","外部 MCP"]].map(([id,label])=><button className={"btn "+(filter===id?"active":"")} key={id} onClick={()=>setFilter(id)}>{label}</button>)}</div>
+    <div className="server-grid">{servers.filter(s=>matches(s.id)).map(s=><section className="card" key={s.id}><div className="section-heading"><h3>{s.name}</h3><span className={"chip "+(s.status==="ready"?"ok":s.status==="error"?"bad":"")}>{s.status}</span></div><p className="muted">{s.description}</p><div className="row wrap"><span className="chip">{s.tools} 工具</span><span className="chip">{s.builtin?"内置":"外部"}</span>{!s.builtin&&<button className="btn danger sm" disabled={busy} onClick={()=>act(async()=>{await del(`/api/mcp/servers/${encodeURIComponent(s.id)}`);await load();})}>删除</button>}</div>{s.error&&<p className="bad-text">{s.error}</p>}</section>)}</div>
+    <details className="card"><summary>＋ 添加外部 MCP</summary><form onSubmit={e=>{e.preventDefault();void act(async()=>{const args = external.args.trim().startsWith("[") ? JSON.parse(external.args) : external.args.trim().split(/\s+/).filter(Boolean);if(!Array.isArray(args)||args.some(a=>typeof a!=="string")) throw new Error("args 必须是字符串数组"); const env:Record<string,string>={};for(const line of external.env.split("\n").filter(l=>l.trim())) {const at=line.indexOf("=");if(at<1) throw new Error("环境变量请使用 KEY=VALUE");env[line.slice(0,at).trim()]=line.slice(at+1);} await post("/api/mcp/servers",{...external,args,env});await load();notify("外部 MCP 已保存","ok");});}}><div className="form-grid">{(["id","name","description","command"] as const).map(k=><label key={k}>{k}<input required={k==="id"||k==="command"} value={external[k]} onChange={e=>setExternal({...external,[k]:e.target.value})}/></label>)}</div><label>参数（空格 / 换行分隔，含空格的参数请使用 JSON 数组）<textarea value={external.args} onChange={e=>setExternal({...external,args:e.target.value})}/></label><label>环境变量（KEY=VALUE，每行一项）<textarea value={external.env} onChange={e=>setExternal({...external,env:e.target.value})}/></label><button className="btn primary" disabled={busy}>保存外部 MCP</button></form></details>
+    <section className="card"><div className="section-heading"><h3>TBtools & Bio-Software 配置</h3><div className="row wrap"><span className={"chip "+(status?.java_available?"ok":"warn")}>Java {status?.java_available?"已检测":"未检测"}</span><span className={"chip "+(status?.tbtools_found?"ok":"warn")}>TBtools JAR {status?.tbtools_found?"已找到":"未找到"}</span></div></div><p className="muted mono">{status?.java_version} {status?.java_path}</p><p className="muted mono">{status?.tbtools_jar}</p><div className="form-grid"><label>TBtools JAR 路径<input placeholder="D:\TBtools\TBtools_jre1.6.jar" value={config.tbtools_jar} onChange={e=>setConfig({...config,tbtools_jar:e.target.value})}/></label><label>Java 路径（可选）<input value={config.java_path} onChange={e=>setConfig({...config,java_path:e.target.value})}/></label><label>额外生信软件目录（每行一个）<textarea value={config.extra_bio_dirs.join("\n")} onChange={e=>setConfig({...config,extra_bio_dirs:e.target.value.split("\n")})}/></label></div><button className="btn primary" disabled={busy} onClick={()=>act(async()=>{const r=await put<{config:BioConfig;status:Status}>("/api/mcp/bio-tools/config",{...config,extra_bio_dirs:config.extra_bio_dirs.map(v=>v.trim()).filter(Boolean)});setConfig(r.config);setStatus(r.status);notify("配置已保存","ok");})}>保存配置</button><h4>零依赖 Python 生信分析 · 快速开始</h4><div className="row wrap">{QUICK_TOOLS.map(name=><button className="chip-btn" key={name} onClick={()=>{const t=tools.find(t=>t.server==="bio-tools"&&t.name===name);if(t){choose(t,true);setFilter("bio-tools");setQuery("");invoker.current?.scrollIntoView({behavior:"smooth",block:"start"});}else notify("工具尚未加载，请刷新服务","warn");}}>{name} ↗</button>)}</div></section>
+    <div className="workspace-grid"><section className="card"><h3>工具目录</h3><input className="full-width" aria-label="搜索 MCP 工具" placeholder="搜索名称或描述…" value={query} onChange={e=>setQuery(e.target.value)}/><p className="muted small">{filteredTools.length} 个匹配工具</p><div className="mcp-tools">{filteredTools.map(t=><button key={keyOf(t)} className={"mcp-tool "+(activeKey===keyOf(t)?"on":"")} onClick={()=>choose(t)}><b>{t.name}</b><small>{t.server} · {t.description}</small></button>)}{!filteredTools.length&&<div className="empty">没有匹配工具</div>}</div></section>
+    <section className="card" ref={invoker}>{active?<><div className="section-heading"><h3>{active.name}</h3><span className="chip">{active.server}</span></div><p className="muted">{active.description}</p><div className="row wrap mode-tabs"><button className={"btn "+(!jsonMode?"active":"")} disabled={!jsonValid} onClick={()=>setJsonMode(false)}>表单模式</button><button className={"btn "+(jsonMode?"active":"")} disabled={invalidFields.length > 0} onClick={()=>setJsonMode(true)}>JSON 编辑模式</button>{BIO_SAMPLES[active.name]&&<button className="btn" onClick={()=>{setInvalidFields([]);setArgsText(JSON.stringify({...defaults(active),...BIO_SAMPLES[active.name]},null,2));}}>填入生信示例</button>}</div>
+    {jsonMode?<label>参数 JSON<textarea className="mono" rows={12} value={argsText} onChange={e=>setArgsText(e.target.value)}/>{!jsonValid&&<span className="bad-text">请输入 JSON 对象；修复后可返回表单模式。</span>}</label>:Object.entries(active.inputSchema.properties||{}).map(([k,s])=><label key={activeKey+k}>{k}{active.inputSchema.required?.includes(k)?" *":""}<small>{s.description}</small>{s.type==="boolean"?<input type="checkbox" checked={Boolean(values[k])} onChange={e=>setField(k,e.target.checked)}/>:s.enum?<select value={String(values[k]??"")} onChange={e=>setField(k,e.target.value)}><option value="">请选择</option>{s.enum.map(v=><option key={String(v)} value={String(v)}>{String(v)}</option>)}</select>:s.type==="array"||s.type==="object"?<JsonField type={s.type} value={values[k]} onInvalid={invalid=>setInvalidFields(old=>invalid ? Array.from(new Set([...old,k])) : old.filter(v=>v!==k))} onChange={v=>setField(k,v)}/>:s.type==="number"||s.type==="integer"?<input type="number" step={s.type==="integer"?1:"any"} value={String(values[k]??"")} onChange={e=>setField(k,e.target.value===""?undefined:Number(e.target.value))}/>: /text|fasta|gff|table/.test(k)?<textarea rows={6} value={String(values[k]??"")} onChange={e=>setField(k,e.target.value||undefined)}/>:<input value={String(values[k]??"")} onChange={e=>setField(k,e.target.value||undefined)}/>}</label>)}
+    <div className="row wrap"><button className="btn primary" disabled={busy||!jsonValid||invalidFields.length > 0} onClick={call}>{busy?"调用中…":"调用工具"}</button>{ok!==null&&<><span className={"chip "+(ok?"ok":"bad")}>{ok?"成功":"失败"}</span><span className="chip">{elapsed} ms</span></>}</div>{result&&<><div className="section-heading"><h4>工具输出</h4><button className="btn sm" onClick={()=>copy(result)}>复制结果</button></div><pre className="log-box">{result}</pre></>}</>:<div className="empty">选择左侧工具开始分析</div>}</section></div>
+    <details className="card"><summary>客户端配置导出 · Claude Code / Codex / Cursor / DSH</summary>{Object.keys(configs).length?Object.entries(configs).map(([k,v])=><section key={k}><div className="section-heading"><h4>{({claude_code:"Claude Code",codex:"Codex (TOML)",cursor:"Cursor",dsh:"DSH (YAML)"} as Record<string,string>)[k]||k}</h4><button className="btn sm" onClick={()=>copy(v)}>复制配置</button></div><pre className="log-box">{v}</pre></section>):<button className="btn" onClick={()=>act(async()=>setConfigs((await api<{configs:Record<string,string>}>("/api/mcp/client-configs")).configs))}>加载配置</button>}</details>
+  </div>;
 }
-
-export default function McpView({ notify }: { notify: (text: string, type?: ToastItem["type"]) => void }) {
-  const [servers, setServers] = useState<McpServer[]>([]);
-  const [tools, setTools] = useState<McpTool[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [activeName, setActiveName] = useState("");
-  const [argsText, setArgsText] = useState("{}");
-  const [calling, setCalling] = useState(false);
-  const [resultText, setResultText] = useState("");
-  const [resultOk, setResultOk] = useState<boolean | null>(null);
-  const [elapsed, setElapsed] = useState<number | null>(null);
-
-  async function loadAll() {
-    setLoading(true);
-    try {
-      const s = await api<{ servers: McpServer[] }>("/api/mcp/servers");
-      setServers(s.servers);
-      const t = await api<{ tools: McpTool[] }>("/api/mcp/tools");
-      setTools(t.tools);
-      if (!activeName && t.tools[0]) selectTool(t.tools[0]);
-    } catch (e: any) {
-      notify("加载 MCP 失败：" + (e?.message || String(e)), "bad");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    loadAll();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  async function refresh() {
-    setLoading(true);
-    try {
-      const s = await post<{ servers: McpServer[] }>("/api/mcp/refresh", {});
-      setServers(s.servers);
-      const t = await api<{ tools: McpTool[] }>("/api/mcp/tools");
-      setTools(t.tools);
-      notify(`已刷新：${t.tools.length} 个 MCP 工具`, "ok");
-    } catch (e: any) {
-      notify("刷新 MCP 失败：" + (e?.message || String(e)), "bad");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  function selectTool(tool: McpTool) {
-    setActiveName(tool.name);
-    setArgsText(sampleArgs(tool.inputSchema));
-    setResultText("");
-    setResultOk(null);
-    setElapsed(null);
-  }
-
-  const active = useMemo(() => tools.find((t) => t.name === activeName) || null, [tools, activeName]);
-
-  async function callTool() {
-    if (!active) return;
-    let parsed: any;
-    try {
-      parsed = JSON.parse(argsText || "{}");
-    } catch (e: any) {
-      notify("参数不是合法 JSON：" + (e?.message || String(e)), "warn");
-      return;
-    }
-    setCalling(true);
-    setResultText("");
-    setResultOk(null);
-    const started = Date.now();
-    try {
-      const r = await post<{ ok: boolean; text: string; is_error?: boolean }>("/api/mcp/call", {
-        server: active.server,
-        tool: active.name,
-        arguments: parsed,
-      });
-      setResultText(r.text || "（无输出）");
-      setResultOk(!!r.ok);
-      setElapsed(Date.now() - started);
-      if (!r.ok) notify("工具返回错误", "warn");
-    } catch (e: any) {
-      setResultText(e?.message || String(e));
-      setResultOk(false);
-      setElapsed(Date.now() - started);
-      notify("MCP 调用失败：" + (e?.message || String(e)), "bad");
-    } finally {
-      setCalling(false);
-    }
-  }
-
-  return (
-    <div className="page">
-      <div className="page-head">
-        <div>
-          <h2>生信 MCP</h2>
-          <p className="muted">
-            内置标准 stdio MCP 服务：PubMed / GEO / Ensembl / MyGene / UniProt / PDB / AlphaFold / KEGG / Reactome / STRING / g:Profiler / ClinicalTrials / Europe PMC / InterPro。
-            对话与编排里的 DSH / Claude 会自动挂载这些工具。
-          </p>
-        </div>
-        <div className="row">
-          <span className="chip">{tools.length} 个工具</span>
-          <button className="btn" onClick={refresh} disabled={loading}>{loading ? "扫描中…" : "刷新"}</button>
-        </div>
-      </div>
-
-      <div className="two-col">
-        <div className="card">
-          <div className="section-title">MCP 服务器</div>
-          {servers.map((s) => (
-            <div key={s.id} className="mcp-server">
-              <div className="row">
-                <b>{s.name}</b>
-                <span className={"chip " + (s.status === "ready" ? "ok" : s.status === "error" ? "bad" : "")}>{s.status}</span>
-                {!s.builtin && <span className="chip">外部</span>}
-              </div>
-              <div className="small muted">{s.description}</div>
-              {s.error && <div className="banner bad-text">{s.error}</div>}
-              <div className="small muted">工具 {s.tools} 个</div>
-            </div>
-          ))}
-          <div className="section-title" style={{ marginTop: 12 }}>工具列表</div>
-          <div className="mcp-tools">
-            {tools.map((t) => (
-              <button key={t.server + ":" + t.name} className={"mcp-tool" + (activeName === t.name ? " on" : "")} onClick={() => selectTool(t)} title={t.description}>
-                <b>{t.name}</b>
-                <small>{t.description}</small>
-              </button>
-            ))}
-            {tools.length === 0 && <div className="empty">尚未发现工具。点「刷新」重试。</div>}
-          </div>
-        </div>
-
-        <div className="card">
-          {!active && <div className="empty">选择左侧一个工具，填写参数并调用。</div>}
-          {active && (
-            <>
-              <div className="row">
-                <h3 style={{ margin: 0 }}>{active.name}</h3>
-                <span className="chip">{active.server}</span>
-              </div>
-              <p className="muted">{active.description}</p>
-              <label>参数（JSON）
-                <textarea rows={8} value={argsText} onChange={(e) => setArgsText(e.target.value)} spellCheck={false} />
-              </label>
-              <div className="row">
-                <button className="btn primary" onClick={callTool} disabled={calling}>{calling ? "调用中…" : "调用工具"}</button>
-                {resultOk !== null && (
-                  <>
-                    <span className={"chip " + (resultOk ? "ok" : "bad")}>{resultOk ? "成功" : "失败"}</span>
-                    {elapsed !== null && <span className="small muted">{elapsed} ms</span>}
-                  </>
-                )}
-              </div>
-              {resultText && <pre className="log-box" style={{ marginTop: 8 }}>{resultText}</pre>}
-              <div className="small muted" style={{ marginTop: 10 }}>
-                DSH / Claude 的 MCP 配置由工作台自动生成，位置：隔离 DSH home / data/mcp-claude.json。
-              </div>
-            </>
-          )}
-        </div>
-      </div>
-
-      <div className="banner">
-        这是真正的 Model Context Protocol：工作台通过 stdio JSON-RPC 2.0 连接生信服务（initialize → tools/list → tools/call），既可以在本页直接调用，也会作为 MCP 工具注入到 Agent 会话中。外部 MCP 可在数据目录的 <code>mcp-servers.json</code> 中追加。
-      </div>
-    </div>
-  );
+function JsonField({value,onChange,onInvalid,type}: {value:unknown;onChange:(v:unknown)=>void;onInvalid:(invalid:boolean)=>void;type:string}) {
+  const [text,setText]=useState(value===undefined?"":JSON.stringify(value,null,2));const [invalid,setInvalid]=useState(false);
+  useEffect(()=>{setText(value===undefined?"":JSON.stringify(value,null,2));setInvalid(false);},[value]);
+  return <><textarea className="mono" value={text} rows={4} onChange={e=>{setText(e.target.value);try {const v=e.target.value.trim()?JSON.parse(e.target.value):undefined;if(v!==undefined && (type==="array" ? !Array.isArray(v) : !v || typeof v!=="object" || Array.isArray(v))) throw new Error();onChange(v);setInvalid(false);onInvalid(false);} catch {setInvalid(true);onInvalid(true);}}}/>{invalid&&<span className="bad-text">请填写合法的 {type} JSON；修复后才可调用或切换模式。</span>}</>;
 }

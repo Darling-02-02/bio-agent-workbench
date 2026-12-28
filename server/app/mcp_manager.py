@@ -15,12 +15,13 @@ import asyncio
 import json
 import os
 import sys
+import re
 from pathlib import Path
 
 from . import config
 
 BUILTIN_ID = "bio"
-BUILTIN_NAME = "生信工具箱 · bioinfo"
+BUILTIN_NAME = "生信数据库 · bioinfo"
 BUILTIN_DESC = (
     "PubMed / GEO / Ensembl / MyGene / UniProt / PDB / AlphaFold / KEGG / Reactome / "
     "STRING / g:Profiler / ClinicalTrials / Europe PMC / InterPro"
@@ -30,6 +31,64 @@ _sessions: dict[str, "McpSession"] = {}
 _locks: dict[str, asyncio.Lock] = {}
 _last_errors: dict[str, str] = {}
 _atexit_done = False
+
+
+def _write_json(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix('.tmp')
+    temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+    temporary.replace(path)
+
+
+def add_external_server(payload):
+    sid = str(payload.get('id') or '')
+    if sid in ('bio','bio-tools') or not re.fullmatch(r'[A-Za-z0-9_-]+',sid):
+        raise ValueError('Invalid or reserved MCP server id')
+    if not isinstance(payload.get('command'),str) or not payload['command'].strip() or '\x00' in payload['command']:
+        raise ValueError('command is required')
+    if not isinstance(payload.get('args',[]),list) or not all(isinstance(v,str) for v in payload.get('args',[])):
+        raise ValueError('args must be a list of strings')
+    if not isinstance(payload.get('env',{}),dict): raise ValueError('env must be an object')
+    item={k:payload[k] for k in ('id','name','description','command','args','env') if k in payload}
+    servers=[s for s in _external_servers() if s['id']!=sid]+[item]
+    _write_json(Path(os.environ.get('YCFS_MCP_CONFIG',str(config.DATA_DIR/'mcp-servers.json'))),servers)
+    return item
+
+
+def delete_external_server(server_id):
+    if server_id in ('bio','bio-tools'): raise ValueError('Cannot delete builtin MCP server')
+    servers=_external_servers(); kept=[s for s in servers if s['id']!=server_id]
+    if len(servers)==len(kept): raise KeyError('MCP server not found')
+    _write_json(Path(os.environ.get('YCFS_MCP_CONFIG',str(config.DATA_DIR/'mcp-servers.json'))),kept)
+
+
+def get_bio_tools_config():
+    path=config.DATA_DIR/'bio-tools-config.json'
+    try: data=json.loads(path.read_text(encoding='utf-8'))
+    except (OSError,ValueError): data={}
+    if not isinstance(data,dict): data={}
+    return {'tbtools_jar':data.get('tbtools_jar',''), 'java_path':data.get('java_path',''), 'extra_bio_dirs':data.get('extra_bio_dirs',[])}
+
+
+def save_bio_tools_config(payload):
+    data={**get_bio_tools_config(),**{k:payload[k] for k in ('tbtools_jar','java_path','extra_bio_dirs') if k in payload}}
+    for key in ('tbtools_jar','java_path'):
+        if not isinstance(data[key],str) or '\x00' in data[key] or data[key].startswith('-'): raise ValueError('Invalid '+key)
+        if data[key]: data[key]=str(Path(data[key]).expanduser().resolve())
+    if not isinstance(data['extra_bio_dirs'],list) or not all(isinstance(p,str) and '\x00' not in p for p in data['extra_bio_dirs']): raise ValueError('extra_bio_dirs must be a list of paths')
+    _write_json(config.DATA_DIR/'bio-tools-config.json',data)
+    return data
+
+
+def client_configs():
+    servers={}
+    for sid in ('bio','bio-tools'):
+        command,env=_builtin_command(sid)
+        servers[sid]={'command':command[0],'args':command[1:],'env':{**env,'YCFS_DATA_DIR':str(config.DATA_DIR)}}
+    claude=json.dumps({'mcpServers':servers},ensure_ascii=False,indent=2)
+    codex='\n'.join('[mcp_servers.'+sid+']\ncommand = '+json.dumps(s['command'])+'\nargs = '+json.dumps(s['args'])+'\n[mcp_servers.'+sid+'.env]\n'+ '\n'.join(k+' = '+json.dumps(v) for k,v in s['env'].items()) for sid,s in servers.items())
+    dsh='- insert:\n'+''.join('    - id: ycfs-'+sid+'-mcp\n      name: "@deepseek-ai/dsh-mcp-client"\n      config:\n        serverName: '+sid+'\n        transport: stdio\n        command: '+json.dumps(s['command'])+'\n        args: '+json.dumps(s['args'])+'\n        env: '+json.dumps(s['env'])+'\n' for sid,s in servers.items())
+    return {'claude_code':claude,'cursor':claude,'codex':codex,'dsh':dsh}
 
 
 def _register_atexit() -> None:
@@ -63,7 +122,7 @@ def _external_servers() -> list[dict]:
         if not isinstance(item, dict) or not item.get("id") or not item.get("command"):
             continue
         sid = str(item["id"]).strip()
-        if sid == BUILTIN_ID:
+        if sid in (BUILTIN_ID, "bio-tools"):
             continue
         args = item.get("args") or []
         out.append(
@@ -91,14 +150,15 @@ def all_servers() -> list[dict]:
             "args": [],
             "env": {},
         },
+        {"id":"bio-tools", "name":"生信软件 · TBtools & BioCLI", "description":"TBtools and offline bioinformatics", "builtin":True,"command":"","args":[],"env":{}},
         *_external_servers(),
     ]
 
 
-def _builtin_command() -> tuple[list[str], dict]:
+def _builtin_command(server_id="bio") -> tuple[list[str], dict]:
     if getattr(sys, "frozen", False):
-        return [sys.executable, "--mcp-bio"], {}
-    script = Path(__file__).resolve().parent / "bio_mcp.py"
+        return [sys.executable, "--mcp-tools" if server_id == "bio-tools" else "--mcp-bio"], {}
+    script = Path(__file__).resolve().parent / ("bio_tools_mcp.py" if server_id == "bio-tools" else "bio_mcp.py")
     env = {"PYTHONPATH": str(Path(__file__).resolve().parent.parent)}
     return [sys.executable, str(script)], env
 
@@ -131,13 +191,14 @@ class McpSession:
     async def start(self) -> None:
         spec = self.spec
         if spec.get("builtin"):
-            cmd, extra_env = _builtin_command()
+            cmd, extra_env = _builtin_command(spec["id"])
         else:
             cmd = [spec["command"], *spec.get("args", [])]
             extra_env = {}
         env = os.environ.copy()
         env.update(spec.get("env") or {})
         env.update(extra_env or {})
+        env["YCFS_DATA_DIR"] = str(config.DATA_DIR)
         self.proc = await asyncio.create_subprocess_exec(
             *cmd,
             stdin=asyncio.subprocess.PIPE,
