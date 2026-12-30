@@ -280,6 +280,29 @@ export default function BioPetOverlay({ enabled, size, onNavigate, onSendToChat,
   const [sizeHint, setSizeHint] = useState("");
   const sizeHintTimer = useRef<number | null>(null);
   const flingRaf = useRef<number | null>(null);
+  const bagRef = useRef<CostumeId[]>([]);
+
+  function pickNextCostume(current: CostumeId): CostumeId {
+    if (bagRef.current.length === 0) {
+      const pool = COSTUMES.map((c) => c.id).filter((id) => id !== current);
+      // Fisher-Yates shuffle so all 10 actions play before any repeats
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+      }
+      bagRef.current = pool;
+    }
+    const next = bagRef.current.shift()!;
+    return next === current ? pickNextCostume(current) : next;
+  }
+
+  function advanceCostume() {
+    setCostume((prev) => {
+      const next = pickNextCostume(prev);
+      saveCostume(next);
+      return next;
+    });
+  }
   const [status, setStatus] = useState<BioPetStatus>({
     ok: true,
     dsh_pet_detected: false,
@@ -360,7 +383,7 @@ export default function BioPetOverlay({ enabled, size, onNavigate, onSendToChat,
     setAutoCostume((prev) => {
       const next = !prev;
       saveAutoCostume(next);
-      showSpeech(next ? "已开启自动换装（每 22 秒轮换科研造型）" : "已固定当前造型");
+      showSpeech(next ? "已开启随机不重复动作轮播" : "已固定当前造型循环");
       return next;
     });
   }
@@ -663,7 +686,7 @@ export default function BioPetOverlay({ enabled, size, onNavigate, onSendToChat,
     setLocalSize(clampBioPetSize(size));
   }, [size]);
 
-  // Preload all 6 seamless research costumes so auto-switching is instant & zero-flicker.
+  // Preload all 10 live WebMs metadata lightly; actual non-repeating switching is driven by video `onEnded`!
   useEffect(() => {
     if (!enabled) return;
     COSTUMES.forEach((c) => {
@@ -671,20 +694,6 @@ export default function BioPetOverlay({ enabled, size, onNavigate, onSendToChat,
       img.src = c.src;
     });
   }, [enabled]);
-
-  // Automatic research costume cycling (matches dsh-pet idle variety; toggleable).
-  useEffect(() => {
-    if (!enabled || mode !== "chibi" || !autoCostume || flying) return;
-    const timer = window.setInterval(() => {
-      setCostume((prev) => {
-        const idx = COSTUMES.findIndex((c) => c.id === prev);
-        const next = COSTUMES[(idx + 1) % COSTUMES.length];
-        saveCostume(next.id);
-        return next.id;
-      });
-    }, 22000);
-    return () => window.clearInterval(timer);
-  }, [enabled, mode, autoCostume, flying]);
 
   useEffect(
     () => () => {
@@ -770,9 +779,12 @@ export default function BioPetOverlay({ enabled, size, onNavigate, onSendToChat,
                   className="biopet-chibi-video"
                   src={activeCostume.webm}
                   autoPlay
-                  loop
+                  loop={!autoCostume}
                   muted
                   playsInline
+                  onEnded={() => {
+                    if (autoCostume && !flying) advanceCostume();
+                  }}
                   style={{ transform: chibiTransform }}
                 />
               ) : (
