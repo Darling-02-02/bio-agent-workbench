@@ -623,13 +623,17 @@ export default function ChatView(props: Props) {
           {loading && <div className="empty">加载消息中…</div>}
           {!loading && messages.length === 0 && (
             <div className="empty chat-empty">
-              <div className="big-ico">◈</div>
-              <h3>从一个想法，开始你的分析</h3>
-              <div className="example-row">
-                {["帮我规划一个 bulk RNA-seq 差异分析流程", "单细胞聚类 resolution 怎么选？", "解释一下这个技能的适用场景"].map((x) => (
-                  <button key={x} className="chip-btn" onClick={() => setInput(x)}>{x}</button>
-                ))}
+              <div className="big-ico" aria-hidden="true">
+                <svg viewBox="0 0 48 48" width="44" height="44" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M14 6c0 9 20 9 20 18s-20 9-20 18" />
+                  <path d="M34 6c0 9-20 9-20 18s20 9 20 18" />
+                  <line x1="17" y1="12" x2="31" y2="12" />
+                  <line x1="19" y1="18" x2="29" y2="18" />
+                  <line x1="19" y1="30" x2="29" y2="30" />
+                  <line x1="17" y1="36" x2="31" y2="36" />
+                </svg>
               </div>
+              <h3>只属于你自己的生信工作台</h3>
             </div>
           )}
           {messages.map((m) => (
@@ -738,9 +742,20 @@ export default function ChatView(props: Props) {
           <div className="row wrap">{attachments.map(path => <button type="button" className="chip-btn on" key={path} onClick={() => toggleAttachment(path)} title="移除附件">{path} ×</button>)}</div>
           <div className="row wrap">{recommendations.map(s => <button type="button" className={"chip-btn" + (session?.selected_skills.includes(s.id) ? " on" : "")} key={s.id} title={s.description} onClick={() => props.onToggleSkill(s.id)}>{session?.selected_skills.includes(s.id) ? "✓ " : "+ "}{s.name} · {s.matched_terms.join("、")}</button>)}</div>
           <textarea
+            className="composer-input"
+            rows={2}
             value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="描述你的分析需求，或直接 Ctrl+V 粘贴参考图让 Agent 用代码复现…（Enter 发送，Shift+Enter 换行）"
+            onChange={(e) => {
+              setInput(e.target.value);
+              const el = e.currentTarget;
+              el.style.height = "auto";
+              el.style.height = `${Math.min(260, Math.max(48, el.scrollHeight))}px`;
+            }}
+            ref={(el) => {
+              if (!el) return;
+              if (!input) el.style.height = "48px";
+            }}
+            placeholder="描述你的分析需求，或直接上传数据路径 / Ctrl+V 粘贴参考图（AI 将逐步引导确认）…"
             onPaste={(e) => {
               const items = Array.from(e.clipboardData?.items || []);
               const imgItem = items.find((it) => it.type.startsWith("image/"));

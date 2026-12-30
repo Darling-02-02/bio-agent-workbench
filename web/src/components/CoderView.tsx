@@ -430,7 +430,7 @@ ${f.result.stderr}`);
       {gated && <ExecutionGate />}
 
       <div className="row wrap coder-mode-tabs" role="group" aria-label="工坊模式">
-        {([ ["code", "代码"], ["templates", "模板"], ["pipelines", "🧪 标准 SOP 流水线"], ["marketplace", "🌐 开源集市"], ["notebook", "Notebook"] ] as const).map(([id, label]) => <button type="button" key={id} className={`chip-btn ${mode === id ? "on" : ""}`} aria-pressed={mode === id} onClick={() => setMode(id)}>{label}</button>)}
+        {([ ["templates", "模板"], ["pipelines", "🧪 标准 SOP 流水线"], ["marketplace", "🌐 开源集市"] ] as const).map(([id, label]) => <button type="button" key={id} className={`chip-btn ${mode === id ? "on" : ""}`} aria-pressed={mode === id} onClick={() => setMode(id)}>{label}</button>)}
       </div>
       {mode === "marketplace" && <BioMarketplacePanel user={user} editorCode={code} editorLanguage={language}
         publishFromEditor={marketPublish} onPublishOpened={() => setMarketPublish(false)} notify={notify} onSendToChat={onSendToChat}
@@ -499,35 +499,16 @@ ${f.result.stderr}`);
                   </div>
                   <div className="bio-tpl-detail-split">
                     <div>
-                      <div className="bio-tpl-tutorial">
-                        <div className="small" style={{ fontWeight: 600, marginBottom: 4 }}>📖 使用与数据替换教程</div>
-                        <ol>
-                          {activeTpl.tutorial.map((step, idx) => (
-                            <li key={idx}>{step}</li>
-                          ))}
-                        </ol>
-                      </div>
-                      <div className="row wrap" style={{ marginTop: 10 }}>
+                      <p className="muted small" style={{ margin: "0 0 10px" }}>
+                        接入对话后，AI 会先确认你的数据路径、语言偏好和阈值，再逐步引导完成分析与出图。
+                      </p>
+                      <div className="row wrap">
                         <button
                           type="button"
                           className="btn primary"
                           onClick={() => onSendToChat(buildTemplateGuidedPrompt(activeTpl))}
                         >
-                          💬 导入对话（确认数据 / 语言 / 阈值）
-                        </button>
-                        <button
-                          type="button"
-                          className="btn"
-                          disabled={running || allRunning || cellRunning || !session}
-                          onClick={() => loadTemplate(activeTpl, true)}
-                        >
-                          ▶ 演示数据出图
-                        </button>
-                        <button type="button" className="btn" onClick={() => loadTemplate(activeTpl, false)}>
-                          仅载入代码
-                        </button>
-                        <button type="button" className="btn" onClick={() => addTemplateToNotebook(activeTpl)}>
-                          ＋ 加入 Notebook
+                          💬 导入对话（引导式 SOP 分析）
                         </button>
                       </div>
                     </div>
@@ -563,8 +544,7 @@ ${f.result.stderr}`);
             >
               <div className="row wrap" style={{ justifyContent: "space-between" }}>
                 <div className="row wrap">
-                  <b>🎯 上传参考图 → Agent 纯代码复现</b>
-                  <span className="chip ok">Code-Only · 非 AI 生图</span>
+                  <b>🎯 上传参考图 → 对话引导复现</b>
                 </div>
               </div>
 
@@ -607,26 +587,17 @@ ${f.result.stderr}`);
                 </div>
 
                 <div className="ref-form-col">
-                  <div className="row wrap">
-                    <label className="small">
-                      复现代码语言
-                      <select value={refLang} onChange={(e) => setRefLang(e.target.value as "python" | "r")} style={{ marginLeft: 6 }}>
-                        <option value="python">Python（matplotlib / seaborn / scipy）</option>
-                        <option value="r">R（ggplot2 / ComplexHeatmap / patchwork）</option>
-                      </select>
-                    </label>
-                  </div>
                   <input
                     type="text"
                     value={refDataFile}
                     onChange={(e) => setRefDataFile(e.target.value)}
-                    placeholder="工作区数据文件路径（可选，如 uploads/deg.tsv；留空则先用仿真数据跑通并留替换口）"
+                    placeholder="工作区数据文件路径（可选；留空则由 AI 在对话中询问）"
                   />
                   <input
                     type="text"
                     value={refNote}
                     onChange={(e) => setRefNote(e.target.value)}
-                    placeholder="额外复现要求（可选，如 Nature 配色、标注显著性星号、英文图注、300 dpi PNG + SVG）"
+                    placeholder="补充要求（可选；语言/配色/阈值也可直接交由 AI 引导确认）"
                   />
                   <div className="row wrap">
                     <button
@@ -635,7 +606,7 @@ ${f.result.stderr}`);
                       disabled={!refImg || refUploading || !session}
                       onClick={sendRefImageToAgent}
                     >
-                      🚀 发给 Agent 按参考图写代码复现
+                      💬 发给 AI 引导复现
                     </button>
                     {refImg && (
                       <button type="button" className="btn sm" onClick={() => setRefImg(null)}>
