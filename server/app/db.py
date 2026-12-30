@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import config, skill_library
-from .seed import LEGACY_DEFAULT_PROMPT_BODIES, LEGACY_DEFAULT_PROMPT_PREFIXES, SEED_LEDGER, SEED_PROMPTS, SEED_TASKS
+from .seed import LEGACY_DEFAULT_PROMPT_BODIES, LEGACY_DEFAULT_PROMPT_PREFIXES, SEED_PROMPTS
 
 
 def now() -> str:
@@ -357,18 +357,10 @@ def init_db() -> None:
     if "is_admin" not in columns:
         conn.execute("ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0")
         conn.commit()
-    # Promote only the explicitly configured account. Never promote the demo identity.
-    if config.ADMIN_EMAIL and config.ADMIN_EMAIL != "demo@local":
+    # Promote only the explicitly configured administrator account.
+    if config.ADMIN_EMAIL:
         conn.execute("UPDATE users SET is_admin=CASE WHEN email=? THEN 1 ELSE is_admin END WHERE email=?", (config.ADMIN_EMAIL, config.ADMIN_EMAIL))
         conn.commit()
-    # Demo identity is never promoted. The bootstrap administrator must be configured explicitly.
-    if not conn.execute("SELECT 1 FROM users WHERE email='demo@local'").fetchone():
-        user = create_user(conn, "demo@local", "灵敏度加满", "ycfs123456")
-        # replace default seed ledger
-        conn.execute("DELETE FROM bit_ledger WHERE user_id=?", (user["id"],))
-        conn.execute("UPDATE users SET balance=0.0 WHERE id=?", (user["id"],))
-        for kind, amount, note in SEED_LEDGER:
-            add_ledger(conn, user["id"], kind, amount, note)
     # skills: the bundled bioinformatics library (2436 skills, all included)
     skill_library.sync(conn)
     # prompts (seed new DBs and gently upgrade untouched legacy default prompts)
@@ -394,26 +386,6 @@ def init_db() -> None:
                     "UPDATE prompts SET label=?, body=?, updated_at=? WHERE id=?",
                     (p["label"], p["body"], now(), existing["id"]),
                 )
-    # tasks
-    if not conn.execute("SELECT 1 FROM tasks LIMIT 1").fetchone():
-        user = conn.execute("SELECT id FROM users WHERE email='demo@local'").fetchone()
-        for name, status, kind, log in SEED_TASKS:
-            conn.execute(
-                "INSERT INTO tasks(id,user_id,session_id,name,status,kind,started_at,finished_at,duration,env,log) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                (
-                    "task-" + secrets.token_hex(4),
-                    user["id"],
-                    None,
-                    name,
-                    status,
-                    kind,
-                    now(),
-                    now() if status in ("成功", "失败") else None,
-                    "已归档" if status in ("成功", "失败") else None,
-                    "local",
-                    log,
-                ),
-            )
     conn.commit()
     conn.close()
 

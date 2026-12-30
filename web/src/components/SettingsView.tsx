@@ -64,7 +64,7 @@ export default function SettingsView({ user, models, settings, prompts = [], onR
   const [authTab, setAuthTab] = useState<"none" | "login" | "register">("none");
   const [authForm, setAuthForm] = useState({ name: "", email: "", password: "" });
   const [authBusy, setAuthBusy] = useState(false);
-  const isDemo = user?.email === "demo@local";
+  const isDemo = false;
   const [editOpen, setEditOpen] = useState(false);
   const [editForm, setEditForm] = useState({ name: "", email: "", current_password: "", new_password: "" });
   const [editBusy, setEditBusy] = useState(false);
@@ -401,8 +401,8 @@ export default function SettingsView({ user, models, settings, prompts = [], onR
         <div className="card">
           <div className="section-heading">
             <h3>账号</h3>
-            <span className={"chip " + (isAdmin ? "ok" : user?.email === "demo@local" ? "warn" : "")}>
-              {isAdmin ? "本机管理员" : user?.email === "demo@local" ? "本地访客" : "个人账号"}
+            <span className={"chip " + (isAdmin ? "ok" : "")}>
+              {isAdmin ? "本机管理员" : "个人账号"}
             </span>
           </div>
           <div className="kv"><span>昵称</span><b>{user?.name || "—"}</b></div>
@@ -505,7 +505,7 @@ export default function SettingsView({ user, models, settings, prompts = [], onR
             <button className={"btn sm" + (authTab === "login" ? " active" : "")} onClick={() => setAuthTab(authTab === "login" ? "none" : "login")}>
               登录已有账号
             </button>
-            {!isAdmin && user && user.email !== "demo@local" && (
+            {!isAdmin && user && (
               <button className="btn sm primary" onClick={claimLocalAdmin} disabled={authBusy}>
                 设为本机管理员（解锁编辑）
               </button>

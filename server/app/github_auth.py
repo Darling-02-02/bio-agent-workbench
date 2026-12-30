@@ -107,7 +107,6 @@ async def exchange_code(code):
 def upsert_github_user(conn,login,name,email,avatar_url,allow_bootstrap_admin=False):
     if not re.fullmatch(r'[A-Za-z0-9-]{1,39}',str(login)):raise ValueError('Invalid GitHub login')
     email=(email or f'{login.lower()}@users.noreply.github.com').strip().lower()
-    if email=='demo@local':raise ValueError('演示账号不能关联 GitHub')
     # Serialize bootstrap promotion and account linking across simultaneous logins.
     conn.execute('BEGIN IMMEDIATE')
     try:
@@ -120,8 +119,8 @@ def upsert_github_user(conn,login,name,email,avatar_url,allow_bootstrap_admin=Fa
             uid=cur.lastrowid
         else:uid=user['id']
         conn.execute("UPDATE users SET github_login=?,avatar_url=?,name=CASE WHEN ?<>'' THEN ? ELSE name END WHERE id=?",(login,avatar_url or '',name or '',name or '',uid))
-        if allow_bootstrap_admin and not conn.execute("SELECT 1 FROM users WHERE is_admin=1 AND email<>'demo@local'").fetchone():
-            conn.execute("UPDATE users SET is_admin=1 WHERE id=? AND email<>'demo@local'",(uid,))
+        if allow_bootstrap_admin and not conn.execute("SELECT 1 FROM users WHERE is_admin=1").fetchone():
+            conn.execute("UPDATE users SET is_admin=1 WHERE id=?",(uid,))
         conn.commit()
         return conn.execute('SELECT * FROM users WHERE id=?',(uid,)).fetchone()
     except Exception:conn.rollback();raise

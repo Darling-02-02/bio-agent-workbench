@@ -75,7 +75,7 @@ def verify_bridge_auth(request, conn):
     if user:
         return user
     if has_bridge_token(request):
-        user = conn.execute("SELECT * FROM users ORDER BY is_admin DESC, CASE WHEN email='demo@local' THEN 1 ELSE 0 END, id LIMIT 1").fetchone()
+        user = conn.execute("SELECT * FROM users ORDER BY is_admin DESC, id LIMIT 1").fetchone()
         if user:
             return user
     raise HTTPException(401, 'Invalid Bridge token or session')

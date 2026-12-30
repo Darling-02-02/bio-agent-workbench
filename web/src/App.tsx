@@ -72,6 +72,12 @@ export default function App() {
   const [brandName, setBrandName] = useState<string>(readBrandName);
   const [petEnabled, setPetEnabled] = useState<boolean>(readBioPetEnabled);
   const [petSize, setPetSize] = useState<number>(readBioPetSize);
+  const [authRequired, setAuthRequired] = useState(false);
+  const [authMode, setAuthMode] = useState<"login" | "register">("login");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authName, setAuthName] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
 
   useEffect(() => {
     const syncBrand = () => {
@@ -255,6 +261,21 @@ export default function App() {
     setPrompts(st.prompts ?? []);
   }, []);
 
+  const bootstrapAuthed = useCallback(async () => {
+    const me = await api<{ user: User }>("/api/auth/me");
+    setUser(me.user);
+    setAuthRequired(false);
+    await refreshMeta();
+    await refreshSkills();
+    const ss = await refreshSessions();
+    if (ss.length === 0) {
+      const created = await post<{ session: Session }>("/api/sessions", {});
+      setSessions([created.session]);
+      setCurrentSessionId(created.session.id);
+    }
+    setStatusText("已连接");
+  }, [refreshMeta, refreshSessions, refreshSkills]);
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -262,23 +283,17 @@ export default function App() {
         try {
           await api("/api/auth/me");
         } catch (e: any) {
-          if (e?.status === 401) await post("/api/auth/demo");
-          else throw e;
-        }
-        const me = await api<{ user: User }>("/api/auth/me");
-        if (cancelled) return;
-        setUser(me.user);
-        await refreshMeta();
-        await refreshSkills();
-        const ss = await refreshSessions();
-        if (ss.length === 0) {
-          const created = await post<{ session: Session }>("/api/sessions", {});
-          if (!cancelled) {
-            setSessions([created.session]);
-            setCurrentSessionId(created.session.id);
+          if (e?.status === 401) {
+            if (!cancelled) {
+              setAuthRequired(true);
+              setStatusText("请登录");
+            }
+            return;
           }
+          throw e;
         }
-        setStatusText("已连接");
+        if (cancelled) return;
+        await bootstrapAuthed();
       } catch (e: any) {
         if (!cancelled) {
           setStatusText("连接失败");
@@ -291,7 +306,25 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [notify, refreshMeta, refreshSessions, refreshSkills]);
+  }, [bootstrapAuthed, notify]);
+
+  async function submitAuthGate(e: React.FormEvent) {
+    e.preventDefault();
+    setAuthBusy(true);
+    try {
+      const payload = authMode === "register"
+        ? { email: authEmail.trim(), password: authPassword, name: authName.trim() }
+        : { email: authEmail.trim(), password: authPassword };
+      await post(authMode === "register" ? "/api/auth/register" : "/api/auth/login", payload);
+      await bootstrapAuthed();
+      setAuthPassword("");
+      notify(authMode === "register" ? "注册并登录成功" : "登录成功", "ok");
+    } catch (err: any) {
+      notify(err?.message || "认证失败，请检查输入", "bad");
+    } finally {
+      setAuthBusy(false);
+    }
+  }
 
   const currentSession = sessions.find((s) => s.id === currentSessionId) || null;
 
@@ -403,6 +436,45 @@ export default function App() {
           <h2>{brandName}</h2>
           <p>正在连接 FastAPI 后端 / Agent CLI / PubMed…</p>
         </div>
+      </div>
+    );
+  }
+
+  if (authRequired) {
+    return (
+      <div className="center-screen">
+        <form className="boot-card" style={{ maxWidth: 400, width: "92%", textAlign: "left" }} onSubmit={submitAuthGate}>
+          <div style={{ textAlign: "center", marginBottom: 14 }}>
+            {brandLogo ? <img className="logo big brand-logo-img" src={brandLogo} alt={brandName} /> : <div className="logo big">◈</div>}
+            <h2 style={{ marginBottom: 4 }}>{brandName}</h2>
+            <p className="small muted">请登录或注册个人账号以继续（已移除演示账号）</p>
+          </div>
+          <div className="row" style={{ gap: 8, marginBottom: 12 }}>
+            <button type="button" className={"btn sm" + (authMode === "login" ? " primary" : "")} style={{ flex: 1 }} onClick={() => setAuthMode("login")}>
+              登录
+            </button>
+            <button type="button" className={"btn sm" + (authMode === "register" ? " primary" : "")} style={{ flex: 1 }} onClick={() => setAuthMode("register")}>
+              注册个人账号
+            </button>
+          </div>
+          {authMode === "register" && (
+            <label style={{ display: "block", marginBottom: 8 }}>
+              昵称
+              <input value={authName} maxLength={40} onChange={(e) => setAuthName(e.target.value)} placeholder="显示名称" required />
+            </label>
+          )}
+          <label style={{ display: "block", marginBottom: 8 }}>
+            邮箱
+            <input type="email" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="you@example.com" required />
+          </label>
+          <label style={{ display: "block", marginBottom: 14 }}>
+            密码
+            <input type="password" value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder={authMode === "register" ? "至少 8 位字符" : "请输入密码"} required minLength={authMode === "register" ? 8 : 1} />
+          </label>
+          <button className="btn primary" style={{ width: "100%" }} type="submit" disabled={authBusy}>
+            {authBusy ? "正在验证…" : authMode === "register" ? "注册并进入工作台" : "登录工作台"}
+          </button>
+        </form>
       </div>
     );
   }

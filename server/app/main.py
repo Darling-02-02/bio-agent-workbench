@@ -656,13 +656,8 @@ def _set_cookie(response: Response, token: str):
 
 
 @app.post("/api/auth/demo")
-def auth_demo(response: Response, conn=Depends(get_conn)):
-    user = conn.execute("SELECT * FROM users WHERE email='demo@local'").fetchone()
-    if not user:
-        user = db.create_user(conn, "demo@local", "灵敏度加满", "ycfs123456")
-    token = auth.issue_token(conn, user["id"])
-    _set_cookie(response, token)
-    return {"ok": True, "user": auth.public_user(user)}
+def auth_demo_removed():
+    raise HTTPException(status_code=410, detail="演示账号已禁用，请注册或登录个人账号")
 
 
 @app.post("/api/auth/login")
@@ -803,11 +798,9 @@ def auth_me_patch(payload: dict = Body(...), user=Depends(auth.current_user), co
         if not 1 <= len(name) <= 60:
             raise HTTPException(status_code=400, detail="显示名称须为 1–60 个字符")
         updates['name'] = name
-    if user['email'].lower() == 'demo@local' and any(k in payload for k in ('email', 'new_password')):
-        raise HTTPException(status_code=400, detail="演示账号不支持修改邮箱和密码，请先注册个人账号")
     if 'email' in payload:
         email = payload['email'].strip().lower()
-        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email) or email == 'demo@local':
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
             raise HTTPException(status_code=400, detail="邮箱格式不正确")
         if conn.execute("SELECT 1 FROM users WHERE email=? AND id<>?", (email,user['id'])).fetchone():
             raise HTTPException(status_code=409, detail="邮箱已注册")
@@ -843,8 +836,6 @@ def auth_logout(request: Request, response: Response, conn=Depends(get_conn)):
 @app.post("/api/auth/claim-local-admin")
 def auth_claim_local_admin(request: Request, user=Depends(auth.current_user), conn=Depends(get_conn)):
     _require_local_execution(request)
-    if str(user["email"]).lower() == "demo@local":
-        raise HTTPException(status_code=400, detail="演示账号 demo@local 不能设为管理员，请先注册或登录个人账号")
     existing_admin = conn.execute("SELECT id, email FROM users WHERE is_admin=1 LIMIT 1").fetchone()
     if existing_admin and existing_admin["id"] != user["id"]:
         raise HTTPException(status_code=403, detail="本机已存在管理员账号，如需变更请在启动后端前设置 YCFS_ADMIN_EMAIL")
