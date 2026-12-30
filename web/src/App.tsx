@@ -488,32 +488,39 @@ export default function App() {
             <span>{authBusy ? "正在连接…" : "GitHub 快捷登录"}</span>
           </button>
 
-          <div className="row" style={{ gap: 8, marginBottom: 12 }}>
-            <button type="button" className={"btn sm" + (authMode === "login" ? " primary" : "")} style={{ flex: 1 }} onClick={() => setAuthMode("login")}>
-              邮箱登录
-            </button>
-            <button type="button" className={"btn sm" + (authMode === "register" ? " primary" : "")} style={{ flex: 1 }} onClick={() => setAuthMode("register")}>
-              注册
-            </button>
-          </div>
-
-          {authMode === "register" && (
-            <label style={{ display: "block", marginBottom: 10 }}>
-              <span className="small" style={{ display: "block", marginBottom: 4 }}>昵称</span>
-              <input style={{ width: "100%", boxSizing: "border-box" }} value={authName} maxLength={40} onChange={(e) => setAuthName(e.target.value)} placeholder="显示名称" required />
-            </label>
-          )}
-          <label style={{ display: "block", marginBottom: 10 }}>
-            <span className="small" style={{ display: "block", marginBottom: 4 }}>邮箱</span>
-            <input style={{ width: "100%", boxSizing: "border-box" }} type="email" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="you@example.com" required />
-          </label>
-          <label style={{ display: "block", marginBottom: 16 }}>
-            <span className="small" style={{ display: "block", marginBottom: 4 }}>密码</span>
-            <input style={{ width: "100%", boxSizing: "border-box" }} type="password" value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder={authMode === "register" ? "至少 8 位" : "密码"} required minLength={authMode === "register" ? 8 : 1} />
-          </label>
-          <button className="btn" style={{ width: "100%" }} type="submit" disabled={authBusy}>
-            {authBusy ? "正在验证…" : authMode === "register" ? "注册" : "登录"}
-          </button>
+          <div className="row" style={{ gap: 8, marginBottom: 12, display: "none" }}></div>
+          <details style={{ marginTop: 4 }}>
+            <summary className="small muted" style={{ cursor: "pointer", textAlign: "center", padding: "4px 0" }}>
+              其他登录方式
+            </summary>
+            <div style={{ marginTop: 10 }}>
+              <div className="row" style={{ gap: 8, marginBottom: 12 }}>
+                <button type="button" className={"btn sm" + (authMode === "login" ? " primary" : "")} style={{ flex: 1 }} onClick={() => setAuthMode("login")}>
+                  邮箱登录
+                </button>
+                <button type="button" className={"btn sm" + (authMode === "register" ? " primary" : "")} style={{ flex: 1 }} onClick={() => setAuthMode("register")}>
+                  注册
+                </button>
+              </div>
+              {authMode === "register" && (
+                <label style={{ display: "block", marginBottom: 10 }}>
+                  <span className="small" style={{ display: "block", marginBottom: 4 }}>昵称</span>
+                  <input style={{ width: "100%", boxSizing: "border-box" }} value={authName} maxLength={40} onChange={(e) => setAuthName(e.target.value)} placeholder="显示名称" required />
+                </label>
+              )}
+              <label style={{ display: "block", marginBottom: 10 }}>
+                <span className="small" style={{ display: "block", marginBottom: 4 }}>邮箱</span>
+                <input style={{ width: "100%", boxSizing: "border-box" }} type="email" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="you@example.com" required />
+              </label>
+              <label style={{ display: "block", marginBottom: 14 }}>
+                <span className="small" style={{ display: "block", marginBottom: 4 }}>密码</span>
+                <input style={{ width: "100%", boxSizing: "border-box" }} type="password" value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder={authMode === "register" ? "至少 8 位" : "密码"} required minLength={authMode === "register" ? 8 : 1} />
+              </label>
+              <button className="btn" style={{ width: "100%" }} type="submit" disabled={authBusy}>
+                {authBusy ? "正在验证…" : authMode === "register" ? "注册" : "登录"}
+              </button>
+            </div>
+          </details>
         </form>
       </div>
     );
@@ -546,7 +553,7 @@ export default function App() {
             <span className="logo">◈</span>
           )}
           <div>
-            <b>{brandName}</b>
+            <b>{user?.github_login ? `${user.github_login} · 科研工作台` : brandName}</b>
           </div>
         </div>
         <div className="top-right">
