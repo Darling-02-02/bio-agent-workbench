@@ -1,20 +1,17 @@
-export type ThemeId = "custom" | "genome" | "dark" | "light" | "sunny" | "ocean" | "forest" | "biologist";
+export type ThemeId = "custom" | "genome" | "dark" | "light" | "sunny" | "ocean" | "forest";
 export type DayNightMode = "auto_system" | "auto_time" | "day" | "night";
 export type Appearance = "day" | "night";
 
 export const DEFAULT_CUSTOM_BG = "/themes/custom-default.jpg";
 export const GENOME_BG = "/themes/genome-helix.jpg";
-export const BIOLOGIST_BG = "/themes/biologist-lab.jpg";
 
 export const WALLPAPER_PRESETS: { id: string; label: string; url: string; theme: ThemeId }[] = [
-  { id: "biologist-lab", label: "🧬 暗夜实验室", url: BIOLOGIST_BG, theme: "biologist" },
   { id: "genome", label: "🧬 基因序列", url: GENOME_BG, theme: "genome" },
   { id: "custom", label: "晴空插画", url: DEFAULT_CUSTOM_BG, theme: "custom" },
 ];
 
 export const THEMES: { id: ThemeId; label: string; hint: string; kind: "adaptive" | "day" | "night" }[] = [
   { id: "genome", label: "🧬 基因序列", hint: "DNA 双螺旋科研壁纸 · 自动适配日间冰蓝 / 夜间荧光深海", kind: "adaptive" },
-  { id: "biologist", label: "🧬 暗夜实验室", hint: "生物学家大肥鱼实验室壁纸 · 自动适配日间冰蓝 / 夜间荧光深海", kind: "adaptive" },
   { id: "custom", label: "自定义壁纸", hint: "定制插画壁纸 · 自动适配日间晴空 / 夜间深空玻璃态", kind: "adaptive" },
   { id: "sunny", label: "晴日", hint: "日间 · 沙滩暖色 · 海蓝 · 珊瑚红", kind: "day" },
   { id: "light", label: "浅色", hint: "日间 · 清爽白底", kind: "day" },
@@ -40,10 +37,10 @@ const NIGHT_THEME_KEY = "ycfs-night-theme";
 const BRAND_LOGO_KEY = "bio-brand-logo";
 const BRAND_NAME_KEY = "bio-brand-name";
 
-export const DEFAULT_BRAND_NAME = "飞鱼科研工作台";
+export const DEFAULT_BRAND_NAME = "Only for you Bio";
 
 function isTheme(v: string | null): v is ThemeId {
-  return v === "custom" || v === "genome" || v === "dark" || v === "light" || v === "sunny" || v === "ocean" || v === "forest" || v === "biologist";
+  return v === "custom" || v === "genome" || v === "dark" || v === "light" || v === "sunny" || v === "ocean" || v === "forest";
 }
 
 function isBrandImage(v: string): boolean {
@@ -142,7 +139,7 @@ export function applyBrandToDocument(name?: string, logoDataUrl?: string): void 
 }
 
 function isAdaptiveTheme(id: ThemeId): boolean {
-  return id === "custom" || id === "genome" || id === "biologist";
+  return id === "custom" || id === "genome";
 }
 
 function isDayNightMode(v: string | null): v is DayNightMode {
@@ -161,7 +158,7 @@ export function readTheme(): ThemeId {
   } catch {
     /* ignore */
   }
-  return "biologist";
+  return "custom";
 }
 
 export function readDayNightMode(): DayNightMode {
@@ -176,7 +173,7 @@ export function readDayNightMode(): DayNightMode {
   } catch {
     /* ignore */
   }
-  return "night";
+  return "auto_time";
 }
 
 export function saveDayNightMode(mode: DayNightMode): void {

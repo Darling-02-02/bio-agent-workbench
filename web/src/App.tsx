@@ -78,6 +78,29 @@ export default function App() {
   const [authPassword, setAuthPassword] = useState("");
   const [authName, setAuthName] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  useEffect(() => {
+    if (!userMenuOpen) return;
+    const close = () => setUserMenuOpen(false);
+    window.addEventListener("click", close);
+    return () => window.removeEventListener("click", close);
+  }, [userMenuOpen]);
+  async function logoutAndSwitchAccount() {
+    setUserMenuOpen(false);
+    try {
+      await post("/api/auth/logout", {});
+    } catch {
+      /* ignore */
+    }
+    setUser(null);
+    setSessions([]);
+    setCurrentSessionId("");
+    setAuthMode("login");
+    setAuthPassword("");
+    setAuthRequired(true);
+    setStatusText("请登录");
+    notify("已退出当前账号，请选择新账号登录", "info");
+  }
 
   useEffect(() => {
     const syncBrand = () => {
@@ -552,11 +575,11 @@ export default function App() {
           ) : (
             <span className="logo">◈</span>
           )}
-          <div>
+          <div className="brand-label">
             <b>{user?.github_login ? `${user.github_login} · 科研工作台` : brandName}</b>
           </div>
         </div>
-        <div className="top-right">
+        <div className="top-right top-actions">
           <button
             className={"balance-pill ws-pill" + (currentSession?.work_dir ? " active" : "")}
             onClick={() => setWsModalOpen(true)}
@@ -670,7 +693,7 @@ export default function App() {
                 </label>
                 <div className="divider" style={{ margin: "8px 0" }} />
                 <div className="small muted" style={{ marginBottom: 5 }}>内置壁纸主题快捷切换</div>
-                <div className="row" style={{ marginBottom: 8 }}>
+                <div className="wallpaper-presets" style={{ marginBottom: 8 }}>
                   {WALLPAPER_PRESETS.map((wp) => (
                     <button
                       key={wp.id}
@@ -758,21 +781,47 @@ export default function App() {
           <button className="balance-pill" title="已检测本地 Agent CLI，点击前往设置" onClick={() => setView("settings")}>
             ◉ {models.length} 个 Agent
           </button>
-          <button
-            className="user-pill"
-            onClick={() => setView("settings")}
-            title={(user?.github_login ? "@" + user.github_login + " · " : "") + (user?.email ? user.email + " · " : "") + "点击前往账号与设置"}
-          >
-            {user?.avatar_url && (
-              <img
-                className="user-avatar"
-                src={user.avatar_url}
-                alt={user.github_login || user.name || "avatar"}
-                referrerPolicy="no-referrer"
-              />
+          <div style={{ position: "relative" }} onClick={(e) => e.stopPropagation()}>
+            <button
+              className="user-pill"
+              onClick={() => setUserMenuOpen((v) => !v)}
+              title={(user?.github_login ? "@" + user.github_login + " · " : "") + "点击切换账号或设置"}
+            >
+              {user?.avatar_url && (
+                <img
+                  className="user-avatar"
+                  src={user.avatar_url}
+                  alt={user.github_login || user.name || "avatar"}
+                  referrerPolicy="no-referrer"
+                />
+              )}
+              <span className="user-pill-name">{user?.name || "账号"}</span>
+            </button>
+            {userMenuOpen && (
+              <div
+                className="session-ctx-menu"
+                style={{ position: "absolute", right: 0, top: "calc(100% + 6px)", zIndex: 9999, minWidth: 164 }}
+              >
+                <div className="small muted" style={{ padding: "4px 10px 6px", borderBottom: "1px solid rgba(148,163,184,0.2)", marginBottom: 4 }}>
+                  {user?.github_login ? `@${user.github_login}` : (user?.email || "当前账号")}
+                </div>
+                <button
+                  type="button"
+                  className="ctx-menu-item"
+                  onClick={() => { setUserMenuOpen(false); setView("settings"); }}
+                >
+                  <span>⚙</span><span>账号与设置</span>
+                </button>
+                <button
+                  type="button"
+                  className="ctx-menu-item danger"
+                  onClick={() => void logoutAndSwitchAccount()}
+                >
+                  <span>⇄</span><span>更换账号 / 退出</span>
+                </button>
+              </div>
             )}
-            <span className="user-pill-name">{user?.name || "账号"}</span>
-          </button>
+          </div>
         </div>
       </header>
 

@@ -2979,3 +2979,152 @@ dialog.marketplace-dialog::backdrop { background: rgba(0,0,0,.48); backdrop-filt
 @media (prefers-reduced-motion: reduce) {
   .biopet-hero-scan { animation: none !important; }
 }
+
+/* Shell glass stays independent of the content-card opacity control. */
+:is([data-theme="custom"], [data-theme="biologist"]) {
+  --shell-glass: rgba(255, 255, 255, 0.26);
+  --shell-detail: rgba(255, 255, 255, 0.22);
+  --shell-hover: rgba(255, 255, 255, 0.38);
+  --shell-active: rgba(196, 226, 250, 0.36);
+  --shell-border: rgba(29, 84, 125, 0.20);
+}
+:is([data-theme="custom"], [data-theme="biologist"])[data-appearance="night"] {
+  --shell-glass: rgba(6, 20, 38, 0.36);
+  --shell-detail: rgba(6, 20, 38, 0.34);
+  --shell-hover: rgba(10, 36, 57, 0.46);
+  --shell-active: rgba(10, 65, 85, 0.48);
+  --shell-border: rgba(140, 218, 255, 0.24);
+}
+:is([data-theme="custom"], [data-theme="biologist"]) :is(.navigation-rail, .session-side, .chat-head) {
+  background: var(--shell-glass);
+  border-color: var(--shell-border);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+:is([data-theme="custom"], [data-theme="biologist"]) :is(.side-head, .side-foot, .session-item) {
+  background: var(--shell-detail);
+  border-color: var(--shell-border);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: none;
+}
+:is([data-theme="custom"], [data-theme="biologist"]) .session-item:hover {
+  background: var(--shell-hover);
+  border-color: var(--accent);
+}
+:is([data-theme="custom"], [data-theme="biologist"]) .session-item.active {
+  background: var(--shell-active);
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+:is([data-theme="custom"], [data-theme="biologist"]) .session-side .side-head .btn.primary {
+  color: var(--text);
+  background: var(--shell-active);
+  border: 1px solid var(--shell-border);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .12);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+:is([data-theme="custom"], [data-theme="biologist"]) .session-side .side-head .btn.primary:hover {
+  background: var(--shell-hover);
+  border-color: var(--accent);
+  box-shadow: none;
+  filter: none;
+}
+
+/* Header sizing is owned here, after legacy shell breakpoints. */
+.topbar {
+  height: 58px;
+  min-height: 58px;
+  padding: 0 20px;
+  gap: 20px;
+  flex-wrap: nowrap;
+  overflow: visible;
+}
+.topbar .brand {
+  flex: 1 1 240px;
+  min-width: 0;
+  margin-right: auto;
+  padding-right: 0;
+  white-space: nowrap;
+}
+.topbar .brand .logo { flex-shrink: 0; }
+.topbar .brand-label { min-width: 0; }
+.topbar .brand b {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+.topbar .top-actions {
+  flex: 0 1 auto;
+  min-width: 0;
+  gap: 10px;
+  flex-wrap: nowrap;
+}
+.topbar :is(.balance-pill, .user-pill, .theme-select, .dn-btn, .theme-cfg-btn) {
+  height: 34px;
+  min-height: 34px;
+  min-width: 0;
+  margin: 0;
+  padding: 0 11px;
+  line-height: normal;
+  font-size: 11.5px;
+  white-space: nowrap;
+  border-radius: 9px;
+  flex-shrink: 0;
+}
+.topbar :is(.balance-pill, .user-pill) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.topbar .ws-pill { flex: 0 1 190px; max-width: 190px; }
+.topbar .compute-pill { flex: 0 1 160px; max-width: 160px; }
+.topbar .user-pill { flex: 0 1 140px; max-width: 140px; }
+.topbar .theme-picker-wrap { flex-shrink: 0; gap: 8px; }
+.topbar .theme-select { width: 142px; max-width: 142px; padding: 0 6px; }
+.topbar .theme-pop {
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 120px);
+  overflow-y: auto;
+}
+.theme-pop .wallpaper-presets { display: grid; gap: 6px; }
+.theme-pop .wallpaper-presets .btn { min-width: 0; width: 100%; }
+:is([data-theme="custom"], [data-theme="biologist"]) .topbar {
+  background: var(--shell-glass);
+  border-color: var(--shell-border);
+}
+:is([data-theme="custom"], [data-theme="biologist"]) .topbar :is(.balance-pill, .user-pill, .theme-select, .dn-btn, .theme-cfg-btn) {
+  color: var(--text);
+  background: var(--shell-detail);
+  border: 1px solid var(--shell-border);
+}
+:is([data-theme="custom"], [data-theme="biologist"]) .topbar :is(button:hover, button.active) {
+  color: var(--text);
+  background: var(--shell-active);
+  border-color: var(--accent);
+}
+.topbar .theme-select option { color: var(--text); background: var(--bg); }
+@media (max-width: 1280px) {
+  .topbar { padding: 0 14px; gap: 12px; }
+  .topbar .top-actions { gap: 7px; }
+  .topbar :is(.balance-pill, .user-pill, .dn-btn, .theme-cfg-btn) { padding-inline: 9px; }
+  .topbar .ws-pill { max-width: 148px; }
+  .topbar .compute-pill { max-width: 130px; }
+  .topbar .user-pill { max-width: 112px; }
+  .topbar .theme-picker-wrap { gap: 6px; }
+  .topbar .theme-select { width: 130px; max-width: 130px; }
+}
+@media (max-width: 1024px) {
+  .topbar { height: auto; min-height: 94px; padding: 9px 14px; gap: 8px; flex-wrap: wrap; }
+  .topbar .brand { flex: 1 1 100%; }
+  .topbar .top-actions { flex: 1 1 100%; justify-content: flex-end; }
+  .topbar .ws-pill { margin-right: auto; }
+}
+@media (max-width: 760px) {
+  .topbar .top-actions { flex-wrap: wrap; justify-content: flex-start; }
+  .topbar .brand b { display: block; }
+  .topbar .ws-pill { margin-right: 0; }
+  .topbar .theme-pop { position: fixed; top: 100px; right: 12px; }
+}
