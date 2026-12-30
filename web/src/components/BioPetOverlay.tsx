@@ -23,17 +23,17 @@ type CostumeId =
   | "late_night_coffee"
   | "centrifuge_spin";
 
-const COSTUMES: { id: CostumeId; label: string; short: string; src: string; webm?: string; line: string }[] = [
-  { id: "default", label: "白大褂", short: "白大褂", src: "/pet/biologist-chibi.png?v=2", webm: "/pet/webm/biopet_idle_wan3.webm", line: "又是被导师叫来补实验的一天，先跑个 DEG 压压惊…" },
-  { id: "glasses_reading", label: "戴眼镜看书", short: "看文献", src: "/pet/costumes/glasses_reading_alpha.png", webm: "/pet/webm/biopet_glasses_reading_cd20.webm", line: "这篇 CNS 方法写得像天书，先扫个雷防撤稿！" },
-  { id: "pcr_pipette", label: "做 PCR 加样", short: "做PCR", src: "/pet/costumes/pcr_pipette_alpha.png", webm: "/pet/webm/biopet_pcr_pipette_cd20.webm", line: "祈祷这锅 PCR 别再不出条带了，8 连排盖紧！" },
-  { id: "clean_bench", label: "超净台操作", short: "超净台", src: "/pet/costumes/clean_bench_alpha.png", webm: "/pet/webm/biopet_clean_bench_wan3.webm", line: "75% 酒精猛喷，今日许愿细胞和菌都不污染 🙏" },
-  { id: "running_gel_plate", label: "摇菌小跑", short: "摇菌", src: "/pet/costumes/running_gel_plate_alpha.png", webm: "/pet/webm/biopet_running_gel_plate_wan3.webm", line: "37℃ 220rpm 狂摇中！赶在组会前送测序！" },
-  { id: "inspect_petri", label: "看培养皿", short: "培养皿", src: "/pet/costumes/inspect_petri_alpha.png", webm: "/pet/webm/biopet_inspect_petri_wan3.webm", line: "终于长阳性克隆了！快拍下来发给师兄保平安 ✨" },
-  { id: "microscope_look", label: "看荧光显微镜", short: "显微镜", src: "/pet/costumes/microscope_look_alpha.png", webm: "/pet/webm/biopet_microscope_look_cd20.webm", line: "这视野荧光信号超亮！快截 300 dpi 放进 Figure 1！" },
-  { id: "gel_electrophoresis", label: "跑电泳看胶", short: "电泳胶", src: "/pet/costumes/gel_electrophoresis_alpha.png", webm: "/pet/webm/biopet_gel_electrophoresis_cd20.webm", line: "哇！条带超亮超单一，无杂带无引物二聚体！" },
-  { id: "late_night_coffee", label: "熬夜写论文", short: "续命咖", src: "/pet/costumes/late_night_coffee_alpha.png", webm: "/pet/webm/biopet_late_night_coffee_cd20.webm", line: "凌晨两点冰美式续命，改完这段就睡觉（才怪）" },
-  { id: "centrifuge_spin", label: "高速离心配平", short: "离心机", src: "/pet/costumes/centrifuge_spin_alpha.png", webm: "/pet/webm/biopet_centrifuge_spin_cd20.webm", line: "EP 管必须严格对称配平，不然离心机要起飞了！" },
+const COSTUMES: { id: CostumeId; label: string; short: string; src: string; webm?: string; scale: number; line: string }[] = [
+  { id: "default", label: "白大褂", short: "白大褂", src: "/pet/biologist-chibi.png?v=2", webm: "/pet/webm/biopet_idle_wan3.webm", scale: 1.0, line: "又是被导师叫来补实验的一天，先跑个 DEG 压压惊…" },
+  { id: "glasses_reading", label: "戴眼镜看书", short: "看文献", src: "/pet/costumes/glasses_reading_alpha.png", webm: "/pet/webm/biopet_glasses_reading_cd20.webm", scale: 1.481, line: "这篇 CNS 方法写得像天书，先扫个雷防撤稿！" },
+  { id: "pcr_pipette", label: "做 PCR 加样", short: "做PCR", src: "/pet/costumes/pcr_pipette_alpha.png", webm: "/pet/webm/biopet_pcr_pipette_cd20.webm", scale: 1.487, line: "祈祷这锅 PCR 别再不出条带了，8 连排盖紧！" },
+  { id: "clean_bench", label: "超净台操作", short: "超净台", src: "/pet/costumes/clean_bench_alpha.png", webm: "/pet/webm/biopet_clean_bench_wan3.webm", scale: 1.504, line: "75% 酒精猛喷，今日许愿细胞和菌都不污染 🙏" },
+  { id: "running_gel_plate", label: "摇菌小跑", short: "摇菌", src: "/pet/costumes/running_gel_plate_alpha.png", webm: "/pet/webm/biopet_running_gel_plate_wan3.webm", scale: 1.562, line: "37℃ 220rpm 狂摇中！赶在组会前送测序！" },
+  { id: "inspect_petri", label: "看培养皿", short: "培养皿", src: "/pet/costumes/inspect_petri_alpha.png", webm: "/pet/webm/biopet_inspect_petri_wan3.webm", scale: 1.504, line: "终于长阳性克隆了！快拍下来发给师兄保平安 ✨" },
+  { id: "microscope_look", label: "看荧光显微镜", short: "显微镜", src: "/pet/costumes/microscope_look_alpha.png", webm: "/pet/webm/biopet_microscope_look_cd20.webm", scale: 0.955, line: "这视野荧光信号超亮！快截 300 dpi 放进 Figure 1！" },
+  { id: "gel_electrophoresis", label: "跑电泳看胶", short: "电泳胶", src: "/pet/costumes/gel_electrophoresis_alpha.png", webm: "/pet/webm/biopet_gel_electrophoresis_cd20.webm", scale: 0.907, line: "哇！条带超亮超单一，无杂带无引物二聚体！" },
+  { id: "late_night_coffee", label: "熬夜写论文", short: "续命咖", src: "/pet/costumes/late_night_coffee_alpha.png", webm: "/pet/webm/biopet_late_night_coffee_cd20.webm", scale: 0.922, line: "凌晨两点冰美式续命，改完这段就睡觉（才怪）" },
+  { id: "centrifuge_spin", label: "高速离心配平", short: "离心机", src: "/pet/costumes/centrifuge_spin_alpha.png", webm: "/pet/webm/biopet_centrifuge_spin_cd20.webm", scale: 0.926, line: "EP 管必须严格对称配平，不然离心机要起飞了！" },
 ];
 
 function readCostume(): CostumeId {
@@ -734,18 +734,18 @@ export default function BioPetOverlay({ enabled, size, onNavigate, onSendToChat,
   const availableClips = status.available_clips || [];
   const useLive2d = false;
   const resolvedClip = "idle";
-  const chibiTransform = flying
-    ? `rotate(${flightAngle.toFixed(1)}deg) scale(1.06, 0.96)`
-    : `perspective(720px) rotateY(${(tilt.x * 14).toFixed(2)}deg) rotateX(${(-tilt.y * 10).toFixed(2)}deg) ` +
-      `translate3d(${(tilt.x * 6).toFixed(2)}px, ${(tilt.y * 5).toFixed(2)}px, 0)`;
-  const heroTransform =
-    `translate3d(${(-tilt.x * 7).toFixed(2)}px, ${(-tilt.y * 5).toFixed(2)}px, 0) scale(1.06)`;
-
   const activeCostume = COSTUMES.find((c) => c.id === costume) || COSTUMES[0];
   // Smoothly switch to dynamic airborne running pose while flung through the air!
   const spriteSrc = flying
     ? "/pet/costumes/running_gel_plate_alpha.png"
     : activeCostume.src;
+  const mediaScale = flying ? 1.562 : activeCostume.scale;
+  const heroTransform =
+    `translate3d(${(-tilt.x * 7).toFixed(2)}px, ${(-tilt.y * 5).toFixed(2)}px, 0) scale(1.06)`;
+  const chibiTransform = flying
+    ? `rotate(${flightAngle.toFixed(1)}deg) scale(${(mediaScale * 1.04).toFixed(3)}, ${(mediaScale * 0.96).toFixed(3)})`
+    : `perspective(720px) rotateY(${(tilt.x * 14).toFixed(2)}deg) rotateX(${(-tilt.y * 10).toFixed(2)}deg) ` +
+      `translate3d(${(tilt.x * 6).toFixed(2)}px, ${(tilt.y * 5).toFixed(2)}px, 0) scale(${mediaScale.toFixed(3)})`;
 
   return (
     <div className="biopet-layer">
@@ -788,6 +788,19 @@ export default function BioPetOverlay({ enabled, size, onNavigate, onSendToChat,
               </div>
             )}
             <div className="biopet-aura" aria-hidden="true" />
+            {celebrate && (
+              <svg className="biopet-dna-ring" viewBox="0 0 220 220" aria-hidden="true">
+                <defs>
+                  <path id="biopetDnaPath" d="M 110,110 m -88,0 a 88,88 0 1,1 176,0 a 88,88 0 1,1 -176,0" />
+                </defs>
+                <circle cx="110" cy="110" r="88" fill="none" stroke="rgba(56,224,248,0.45)" strokeWidth="1.5" strokeDasharray="5 5" />
+                <text fontSize="13" fontWeight="700" fill="#67e8f9" letterSpacing="4">
+                  <textPath href="#biopetDnaPath" startOffset="0%">
+                    A·T·C·G·G·C·T·A·A·C·G·T·T·A·G·C·C·G·A·T·
+                  </textPath>
+                </text>
+              </svg>
+            )}
             <div key={flying ? "flying" : costume} className="biopet-chibi-figure swap-in">
               {!flying && <div className="biopet-morph-fx" aria-hidden="true" />}
               {flying ? (

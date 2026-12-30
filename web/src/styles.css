@@ -2330,7 +2330,6 @@ dialog.marketplace-dialog::backdrop { background: rgba(0,0,0,.48); backdrop-filt
   55% { opacity: 1; filter: brightness(1.12); }
   100% { opacity: 1; filter: brightness(1); }
 }
-/* Anime magical-science costume transformation overlay (zero size jump!) */
 .biopet-morph-fx {
   position: absolute;
   inset: -6%;
@@ -2349,6 +2348,22 @@ dialog.marketplace-dialog::backdrop { background: rgba(0,0,0,.48); backdrop-filt
   0% { opacity: 0; transform: rotate(-40deg) scale(0.76); }
   32% { opacity: 0.92; transform: rotate(25deg) scale(1.02); }
   100% { opacity: 0; transform: rotate(115deg) scale(1.18); }
+}
+.biopet-dna-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 3;
+  width: calc(var(--pet-size, 152px) * 1.48);
+  height: calc(var(--pet-size, 152px) * 1.48);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  filter: drop-shadow(0 0 8px rgba(34, 211, 238, 0.85));
+  animation: biopet-dna-spin 5.5s linear infinite;
+}
+@keyframes biopet-dna-spin {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
 }
 .biopet-chibi.idle .biopet-chibi-figure { animation: biopet-breathe-sway 3.8s ease-in-out infinite; }
 .biopet-chibi.working .biopet-chibi-figure { animation: biopet-work-bob 1.9s ease-in-out infinite; }

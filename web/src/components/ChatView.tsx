@@ -55,6 +55,17 @@ export default function ChatView(props: Props) {
   const [exportOpen, setExportOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(() => (typeof window !== "undefined" ? window.innerWidth >= 1060 : true));
   const [drawerTick, setDrawerTick] = useState(0);
+  const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState("");
+  async function commitRename(sid: string) {
+    const clean = editingTitle.trim().slice(0, 60);
+    setEditingSessionId(null);
+    if (!clean) return;
+    const orig = sessions.find((x) => x.id === sid);
+    if (orig && orig.title !== clean) {
+      await props.onUpdateSession(sid, { title: clean });
+    }
+  }
   const uploadRef = useRef<HTMLInputElement>(null);
   const refImgUploadRef = useRef<HTMLInputElement>(null);
   useEffect(() => { setAttachments([]); setFiles([]); setFileOpen(false); setReport(null); setRecommendations([]); }, [session?.id, session?.effective_work_dir]);
@@ -427,46 +438,69 @@ export default function ChatView(props: Props) {
                 (s.id === session?.id ? " active" : "") +
                 (depth > 0 || s.parent_session_id ? " is-child" : "")
               }
-              onClick={() => props.onSelectSession(s.id)}
+              onClick={() => {
+                if (editingSessionId !== s.id) props.onSelectSession(s.id);
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setEditingSessionId(s.id);
+                setEditingTitle(s.title || "");
+              }}
+              title="右键或双击重命名对话"
             >
               <div className="session-title">
-                <span
-                  title="双击重命名"
-                  onDoubleClick={(e) => {
-                    e.stopPropagation();
-                    const next = window.prompt("重命名对话：", s.title || "");
-                    if (next && next.trim() && next.trim() !== s.title) {
-                      void props.onUpdateSession(s.id, { title: next.trim().slice(0, 60) });
-                    }
-                  }}
-                >
-                  {s.title || "未命名"}
-                </span>
-                <span className="row" style={{ gap: 2 }}>
-                  <button
-                    className="icon-btn"
-                    title="重命名会话"
-                    onClick={(e) => {
+                {editingSessionId === s.id ? (
+                  <input
+                    autoFocus
+                    value={editingTitle}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={(e) => setEditingTitle(e.target.value)}
+                    onBlur={() => void commitRename(s.id)}
+                    onKeyDown={(e) => {
                       e.stopPropagation();
-                      const next = window.prompt("重命名对话：", s.title || "");
-                      if (next && next.trim() && next.trim() !== s.title) {
-                        void props.onUpdateSession(s.id, { title: next.trim().slice(0, 60) });
-                      }
+                      if (e.key === "Enter") void commitRename(s.id);
+                      if (e.key === "Escape") setEditingSessionId(null);
                     }}
-                  >
-                    ✎
-                  </button>
-                  <button
-                    className="icon-btn"
-                    title="删除会话"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      props.onDeleteSession(s.id);
-                    }}
-                  >
-                    ×
-                  </button>
-                </span>
+                    style={{ width: "100%", padding: "2px 6px", fontSize: 12.5 }}
+                  />
+                ) : (
+                  <>
+                    <span
+                      title="右键或双击重命名"
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        setEditingSessionId(s.id);
+                        setEditingTitle(s.title || "");
+                      }}
+                    >
+                      {s.title || "未命名"}
+                    </span>
+                    <span className="row" style={{ gap: 2 }}>
+                      <button
+                        className="icon-btn"
+                        title="重命名会话"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditingSessionId(s.id);
+                          setEditingTitle(s.title || "");
+                        }}
+                      >
+                        ✎
+                      </button>
+                      <button
+                        className="icon-btn"
+                        title="删除会话"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          props.onDeleteSession(s.id);
+                        }}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  </>
+                )}
               </div>
               <div className="session-meta">
                 {(depth > 0 || s.parent_session_id) && <span className="child-agent-badge">↳ 子智能体</span>}
