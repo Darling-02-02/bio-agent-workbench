@@ -2323,12 +2323,11 @@ dialog.marketplace-dialog::backdrop { background: rgba(0,0,0,.48); backdrop-filt
   will-change: transform;
 }
 .biopet-chibi-figure.swap-in {
-  animation: biopet-swap-in 0.44s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: biopet-swap-in 0.28s ease-out both;
 }
 @keyframes biopet-swap-in {
-  0% { opacity: 0.25; transform: scale(0.84) translateY(12px) rotate(-4deg); filter: brightness(1.35) drop-shadow(0 0 18px rgba(34, 211, 238, 0.85)); }
-  55% { opacity: 1; transform: scale(1.06) translateY(-6px) rotate(2deg); filter: brightness(1.08); }
-  100% { opacity: 1; transform: scale(1) translateY(0) rotate(0deg); filter: brightness(1); }
+  0% { opacity: 0.72; }
+  100% { opacity: 1; }
 }
 .biopet-chibi.idle .biopet-chibi-figure { animation: biopet-breathe-sway 3.8s ease-in-out infinite; }
 .biopet-chibi.working .biopet-chibi-figure { animation: biopet-work-bob 1.9s ease-in-out infinite; }
@@ -2341,11 +2340,13 @@ dialog.marketplace-dialog::backdrop { background: rgba(0,0,0,.48); backdrop-filt
 .biopet-chibi-img,
 .biopet-chibi-video {
   display: block;
-  width: 100%;
-  height: auto;
+  width: var(--pet-size, 152px);
+  height: var(--pet-size, 152px);
+  object-fit: contain;
+  object-position: center bottom;
   pointer-events: none;
   -webkit-user-drag: none;
-  transform-origin: 50% 60%;
+  transform-origin: 50% 80%;
   will-change: transform;
   background: transparent;
   filter: drop-shadow(0 0 9px rgba(34, 211, 238, 0.42)) drop-shadow(0 10px 18px rgba(0, 0, 0, 0.48));
@@ -2464,8 +2465,7 @@ dialog.marketplace-dialog::backdrop { background: rgba(0,0,0,.48); backdrop-filt
   transform: translateY(-50%) translateX(6px);
   transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s;
 }
-.biopet-chibi:hover .biopet-actionbar,
-.biopet-chibi:focus-within .biopet-actionbar {
+.biopet-actionbar.open {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;

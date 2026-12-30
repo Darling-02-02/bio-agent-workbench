@@ -272,8 +272,10 @@ export default function BioPetOverlay({ enabled, size, onNavigate, onSendToChat,
   const [videoFailed, setVideoFailed] = useState(false);
   const [pos, setPos] = useState<Pos>(readPos);
   const [affinity, setAffinity] = useState<number>(readAffinity);
-  const [costume, setCostume] = useState<CostumeId>(readCostume);
+  const [blinking, setBlinking] = useState(false);
+  const [costume, setCostume] = useState<CostumeId>("default");
   const [autoCostume, setAutoCostume] = useState<boolean>(readAutoCostume);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [flying, setFlying] = useState(false);
   const [flightAngle, setFlightAngle] = useState(0);
   const [localSize, setLocalSize] = useState<number>(() => clampBioPetSize(size));
@@ -282,23 +284,23 @@ export default function BioPetOverlay({ enabled, size, onNavigate, onSendToChat,
   const flingRaf = useRef<number | null>(null);
   const bagRef = useRef<CostumeId[]>([]);
 
-  function pickNextCostume(current: CostumeId): CostumeId {
+  function pickNextActionCostume(): CostumeId {
     if (bagRef.current.length === 0) {
-      const pool = COSTUMES.map((c) => c.id).filter((id) => id !== current);
-      // Fisher-Yates shuffle so all 10 actions play before any repeats
+      const pool = COSTUMES.map((c) => c.id).filter((id) => id !== "default");
+      // Fisher-Yates shuffle across all 9 research actions
       for (let i = pool.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
         [pool[i], pool[j]] = [pool[j], pool[i]];
       }
       bagRef.current = pool;
     }
-    const next = bagRef.current.shift()!;
-    return next === current ? pickNextCostume(current) : next;
+    return bagRef.current.shift()!;
   }
 
   function advanceCostume() {
     setCostume((prev) => {
-      const next = pickNextCostume(prev);
+      // Strict idle -> action -> idle -> next action cadence!
+      const next: CostumeId = prev === "default" ? pickNextActionCostume() : "default";
       saveCostume(next);
       return next;
     });
@@ -686,7 +688,26 @@ export default function BioPetOverlay({ enabled, size, onNavigate, onSendToChat,
     setLocalSize(clampBioPetSize(size));
   }, [size]);
 
-  // Preload all 10 live WebMs metadata lightly; actual non-repeating switching is driven by video `onEnded`!
+  // Close right-click menu on outside click or Escape
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDocClick = (ev: MouseEvent) => {
+      if (!(ev.target as HTMLElement | null)?.closest(".biopet-actionbar")) {
+        setMenuOpen(false);
+      }
+    };
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") setMenuOpen(false);
+    };
+    window.addEventListener("pointerdown", onDocClick);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", onDocClick);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
+
+  // Preload all 10 live WebMs metadata lightly; idle <-> action switching is driven by video `onEnded`!
   useEffect(() => {
     if (!enabled) return;
     COSTUMES.forEach((c) => {
@@ -732,11 +753,16 @@ export default function BioPetOverlay({ enabled, size, onNavigate, onSendToChat,
         <div className="biopet-anchor" style={{ right: pos.right, bottom: pos.bottom }}>
           <div
             ref={chibiRef}
-            className={"biopet-chibi " + displayState + (flying ? " flying" : "")}
+            className={"biopet-chibi " + displayState + (flying ? " flying" : "") + (menuOpen ? " menu-open" : "")}
             style={{ "--pet-size": `${localSize}px` } as CSSProperties}
             role="button"
             tabIndex={0}
-            aria-label="生物学家大肥鱼桌宠，点击互动，拖动移动，滚轮调大小"
+            aria-label="生物学家大肥鱼桌宠，左键点击互动，拖动甩飞，滚轮调大小，右键打开菜单"
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setMenuOpen((v) => !v);
+            }}
             onWheel={(e) => {
               e.preventDefault();
               e.stopPropagation();
@@ -797,7 +823,7 @@ export default function BioPetOverlay({ enabled, size, onNavigate, onSendToChat,
                 />
               )}
             </div>
-            <div className="biopet-actionbar" role="toolbar" aria-label="桌宠快捷操作">
+            <div className={"biopet-actionbar" + (menuOpen ? " open" : "")} role="menu" aria-label="桌宠右键菜单">
               <div className="biopet-size-row">
                 <button type="button" className="biopet-act biopet-act-sz" onClick={() => applySize(localSize - 24)} title="缩小桌宠（也可直接滚动鼠标滚轮）">
                   －
