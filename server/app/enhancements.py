@@ -199,11 +199,6 @@ def register(main):
         target.write_bytes(data)
         return dict(ok=True, path=payload['path'], size=len(data), abs_path=str(target))
 
-    @app.api_route('/api/providers', methods=['GET', 'POST', 'PUT', 'DELETE'])
-    @app.api_route('/api/providers/{provider_path:path}', methods=['GET', 'POST', 'PUT', 'DELETE'])
-    def providers_disabled(user=Depends(auth.current_user)):
-        raise HTTPException(410, llm.LOCAL_AGENT_ONLY_MESSAGE)
-
     @app.get('/api/rag/docs')
     def docs(user=Depends(auth.current_user), conn=Depends(get_conn)):
         rows = [dict(r) for r in conn.execute('SELECT * FROM rag_docs WHERE user_id=? ORDER BY created_at DESC', (user['id'],))]

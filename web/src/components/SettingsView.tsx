@@ -1,4 +1,3 @@
-import ProviderSettings from "./ProviderSettings";
 import { useEffect, useState } from "react";
 import { api, patch, post, put } from "../api";
 import type { ModelInfo, PromptItem, ToastItem, User } from "../types";
@@ -652,7 +651,6 @@ export default function SettingsView({ user, models, settings, prompts = [], onR
         </div>
       </div>
 
-      <ProviderSettings />
       <div className="card">
         <div className="row wrap">
           <h3 style={{ margin: 0 }}>系统提示词</h3>
