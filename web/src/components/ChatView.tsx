@@ -57,6 +57,20 @@ export default function ChatView(props: Props) {
   const [drawerTick, setDrawerTick] = useState(0);
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
+  const [sessionCtxMenu, setSessionCtxMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (!sessionCtxMenu) return;
+    const close = () => setSessionCtxMenu(null);
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setSessionCtxMenu(null); };
+    window.addEventListener("click", close);
+    window.addEventListener("contextmenu", close);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("contextmenu", close);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [sessionCtxMenu]);
   async function commitRename(sid: string) {
     const clean = editingTitle.trim().slice(0, 60);
     setEditingSessionId(null);
@@ -444,10 +458,11 @@ export default function ChatView(props: Props) {
               onContextMenu={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                setEditingSessionId(s.id);
-                setEditingTitle(s.title || "");
+                const mx = Math.min(e.clientX, window.innerWidth - 168);
+                const my = Math.min(e.clientY, window.innerHeight - 138);
+                setSessionCtxMenu({ id: s.id, x: Math.max(8, mx), y: Math.max(8, my) });
               }}
-              title="右键或双击重命名对话"
+              title="右键打开菜单（重命名 / 复制 / 删除），双击也可重命名"
             >
               <div className="session-title">
                 {editingSessionId === s.id ? (
@@ -510,6 +525,65 @@ export default function ChatView(props: Props) {
           ))}
           {sessions.length === 0 && <div className="empty">还没有会话，点上方新建。</div>}
         </div>
+        {sessionCtxMenu && (() => {
+          const target = sessions.find((x) => x.id === sessionCtxMenu.id);
+          if (!target) return null;
+          return (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}
+              style={{
+                position: "fixed",
+                left: sessionCtxMenu.x,
+                top: sessionCtxMenu.y,
+                zIndex: 9999,
+                minWidth: 152,
+                padding: 6,
+                borderRadius: 12,
+                background: "var(--surface-strong, rgba(255,255,255,0.92))",
+                backdropFilter: "blur(16px)",
+                WebkitBackdropFilter: "blur(16px)",
+                border: "1px solid var(--border, rgba(148,163,184,0.35))",
+                boxShadow: "0 12px 28px rgba(15,23,42,0.18)",
+                display: "flex",
+                flexDirection: "column",
+                gap: 2,
+              }}
+            >
+              <button
+                className="btn ghost sm"
+                style={{ justifyContent: "flex-start", gap: 8, width: "100%" }}
+                onClick={() => {
+                  setSessionCtxMenu(null);
+                  setEditingSessionId(target.id);
+                  setEditingTitle(target.title || "");
+                }}
+              >
+                <span>✎</span><span>重命名</span>
+              </button>
+              <button
+                className="btn ghost sm"
+                style={{ justifyContent: "flex-start", gap: 8, width: "100%" }}
+                onClick={() => {
+                  setSessionCtxMenu(null);
+                  void copyText(target.title || "未命名");
+                }}
+              >
+                <span>📄</span><span>复制标题</span>
+              </button>
+              <button
+                className="btn ghost sm"
+                style={{ justifyContent: "flex-start", gap: 8, width: "100%", color: "var(--bad, #dc2626)" }}
+                onClick={() => {
+                  setSessionCtxMenu(null);
+                  props.onDeleteSession(target.id);
+                }}
+              >
+                <span>×</span><span>删除对话</span>
+              </button>
+            </div>
+          );
+        })()}
         <div className="side-foot">
           <div className="muted small">账号：{props.user?.name || "—"}</div>
         </div>
