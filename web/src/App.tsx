@@ -440,39 +440,79 @@ export default function App() {
     );
   }
 
+  async function quickGithubLogin() {
+    setAuthBusy(true);
+    try {
+      await post("/api/auth/github/local-cli", {});
+      await bootstrapAuthed();
+      notify("GitHub 快捷登录成功", "ok");
+    } catch {
+      window.location.href = "/api/auth/github/start";
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
   if (authRequired) {
     return (
       <div className="center-screen">
-        <form className="boot-card" style={{ maxWidth: 400, width: "92%", textAlign: "left" }} onSubmit={submitAuthGate}>
-          <div style={{ textAlign: "center", marginBottom: 14 }}>
-            {brandLogo ? <img className="logo big brand-logo-img" src={brandLogo} alt={brandName} /> : <div className="logo big">◈</div>}
-            <h2 style={{ marginBottom: 4 }}>{brandName}</h2>
-            <p className="small muted">请登录或注册个人账号以继续（已移除演示账号）</p>
+        <form className="boot-card" style={{ maxWidth: 380, width: "92%", textAlign: "left", padding: "28px 26px" }} onSubmit={submitAuthGate}>
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10, marginBottom: 18 }}>
+            {brandLogo ? (
+              <img className="logo big brand-logo-img" src={brandLogo} alt={brandName} />
+            ) : (
+              <div style={{ color: "var(--accent, #2563eb)", lineHeight: 0 }} aria-hidden="true">
+                <svg viewBox="0 0 48 48" width="42" height="42" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M14 6c0 9 20 9 20 18s-20 9-20 18" />
+                  <path d="M34 6c0 9-20 9-20 18s20 9 20 18" />
+                  <line x1="17" y1="12" x2="31" y2="12" />
+                  <line x1="19" y1="18" x2="29" y2="18" />
+                  <line x1="19" y1="30" x2="29" y2="30" />
+                  <line x1="17" y1="36" x2="31" y2="36" />
+                </svg>
+              </div>
+            )}
+            <h2 style={{ margin: 0, fontSize: 22 }}>{brandName}</h2>
           </div>
+
+          <button
+            type="button"
+            className="btn primary"
+            style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "10px 14px", marginBottom: 14 }}
+            disabled={authBusy}
+            onClick={() => void quickGithubLogin()}
+          >
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+              <path d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82A7.65 7.65 0 0 1 8 3.87c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z" />
+            </svg>
+            <span>{authBusy ? "正在连接…" : "GitHub 快捷登录"}</span>
+          </button>
+
           <div className="row" style={{ gap: 8, marginBottom: 12 }}>
             <button type="button" className={"btn sm" + (authMode === "login" ? " primary" : "")} style={{ flex: 1 }} onClick={() => setAuthMode("login")}>
-              登录
+              邮箱登录
             </button>
             <button type="button" className={"btn sm" + (authMode === "register" ? " primary" : "")} style={{ flex: 1 }} onClick={() => setAuthMode("register")}>
-              注册个人账号
+              注册
             </button>
           </div>
+
           {authMode === "register" && (
-            <label style={{ display: "block", marginBottom: 8 }}>
-              昵称
-              <input value={authName} maxLength={40} onChange={(e) => setAuthName(e.target.value)} placeholder="显示名称" required />
+            <label style={{ display: "block", marginBottom: 10 }}>
+              <span className="small" style={{ display: "block", marginBottom: 4 }}>昵称</span>
+              <input style={{ width: "100%", boxSizing: "border-box" }} value={authName} maxLength={40} onChange={(e) => setAuthName(e.target.value)} placeholder="显示名称" required />
             </label>
           )}
-          <label style={{ display: "block", marginBottom: 8 }}>
-            邮箱
-            <input type="email" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="you@example.com" required />
+          <label style={{ display: "block", marginBottom: 10 }}>
+            <span className="small" style={{ display: "block", marginBottom: 4 }}>邮箱</span>
+            <input style={{ width: "100%", boxSizing: "border-box" }} type="email" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="you@example.com" required />
           </label>
-          <label style={{ display: "block", marginBottom: 14 }}>
-            密码
-            <input type="password" value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder={authMode === "register" ? "至少 8 位字符" : "请输入密码"} required minLength={authMode === "register" ? 8 : 1} />
+          <label style={{ display: "block", marginBottom: 16 }}>
+            <span className="small" style={{ display: "block", marginBottom: 4 }}>密码</span>
+            <input style={{ width: "100%", boxSizing: "border-box" }} type="password" value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder={authMode === "register" ? "至少 8 位" : "密码"} required minLength={authMode === "register" ? 8 : 1} />
           </label>
-          <button className="btn primary" style={{ width: "100%" }} type="submit" disabled={authBusy}>
-            {authBusy ? "正在验证…" : authMode === "register" ? "注册并进入工作台" : "登录工作台"}
+          <button className="btn" style={{ width: "100%" }} type="submit" disabled={authBusy}>
+            {authBusy ? "正在验证…" : authMode === "register" ? "注册" : "登录"}
           </button>
         </form>
       </div>
