@@ -748,7 +748,7 @@ export default function App() {
               </div>
             )}
           </div>
-          <button className="balance-pill" title="已检测本地 Agent CLI，点击查看用量" onClick={() => setView("usage")}>
+          <button className="balance-pill" title="已检测本地 Agent CLI，点击前往设置" onClick={() => setView("settings")}>
             ◉ {models.length} 个 Agent
           </button>
           <button

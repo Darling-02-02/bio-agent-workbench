@@ -791,14 +791,60 @@ export default function BioPetOverlay({ enabled, size, onNavigate, onSendToChat,
             {celebrate && (
               <svg className="biopet-dna-ring" viewBox="0 0 220 220" aria-hidden="true">
                 <defs>
-                  <path id="biopetDnaPath" d="M 110,110 m -88,0 a 88,88 0 1,1 176,0 a 88,88 0 1,1 -176,0" />
+                  <linearGradient id="petHelixA" x1="0" y1="0" x2="220" y2="220" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stopColor="#67e8f9" />
+                    <stop offset="50%" stopColor="#38bdf8" />
+                    <stop offset="100%" stopColor="#34d399" />
+                  </linearGradient>
+                  <linearGradient id="petHelixB" x1="220" y1="0" x2="0" y2="220" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stopColor="#34d399" />
+                    <stop offset="50%" stopColor="#22d3ee" />
+                    <stop offset="100%" stopColor="#60a5fa" />
+                  </linearGradient>
+                  <filter id="petHelixGlow" x="-30%" y="-30%" width="160%" height="160%">
+                    <feGaussianBlur stdDeviation="2.4" result="b" />
+                    <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+                  </filter>
                 </defs>
-                <circle cx="110" cy="110" r="88" fill="none" stroke="rgba(56,224,248,0.45)" strokeWidth="1.5" strokeDasharray="5 5" />
-                <text fontSize="13" fontWeight="700" fill="#67e8f9" letterSpacing="4">
-                  <textPath href="#biopetDnaPath" startOffset="0%">
-                    A·T·C·G·G·C·T·A·A·C·G·T·T·A·G·C·C·G·A·T·
-                  </textPath>
-                </text>
+                <g filter="url(#petHelixGlow)">
+                  {Array.from({ length: 24 }).map((_, i) => {
+                    const a = (i / 24) * Math.PI * 2;
+                    const wave = Math.sin(i * 1.05) * 10;
+                    const r1 = 88 + wave;
+                    const r2 = 88 - wave;
+                    const x1 = 110 + Math.cos(a) * r1;
+                    const y1 = 110 + Math.sin(a) * r1;
+                    const x2 = 110 + Math.cos(a) * r2;
+                    const y2 = 110 + Math.sin(a) * r2;
+                    return (
+                      <g key={i}>
+                        <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={i % 2 === 0 ? "rgba(103,232,249,0.72)" : "rgba(52,211,153,0.72)"} strokeWidth="1.8" strokeLinecap="round" />
+                        <circle cx={x1} cy={y1} r={i % 3 === 0 ? 2.8 : 1.9} fill="#cffafe" />
+                        <circle cx={x2} cy={y2} r={i % 3 === 0 ? 2.6 : 1.8} fill="#a7f3d0" />
+                      </g>
+                    );
+                  })}
+                  <path
+                    fill="none"
+                    stroke="url(#petHelixA)"
+                    strokeWidth="2.4"
+                    d={Array.from({ length: 97 }).map((_, i) => {
+                      const a = (i / 96) * Math.PI * 2;
+                      const r = 88 + Math.sin(a * 4) * 10;
+                      return `${i === 0 ? "M" : "L"} ${(110 + Math.cos(a) * r).toFixed(1)},${(110 + Math.sin(a) * r).toFixed(1)}`;
+                    }).join(" ") + " Z"}
+                  />
+                  <path
+                    fill="none"
+                    stroke="url(#petHelixB)"
+                    strokeWidth="2.4"
+                    d={Array.from({ length: 97 }).map((_, i) => {
+                      const a = (i / 96) * Math.PI * 2;
+                      const r = 88 - Math.sin(a * 4) * 10;
+                      return `${i === 0 ? "M" : "L"} ${(110 + Math.cos(a) * r).toFixed(1)},${(110 + Math.sin(a) * r).toFixed(1)}`;
+                    }).join(" ") + " Z"}
+                  />
+                </g>
               </svg>
             )}
             <div key={flying ? "flying" : costume} className="biopet-chibi-figure swap-in">

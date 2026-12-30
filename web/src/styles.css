@@ -2214,7 +2214,6 @@ dialog.marketplace-dialog::backdrop { background: rgba(0,0,0,.48); backdrop-filt
   -webkit-backdrop-filter: blur(max(10px, var(--custom-blur, 6px))) saturate(140%);
 }
 [data-theme="biologist"] .page-head,
-[data-theme="biologist"] .chat-empty,
 [data-theme="biologist"] .card,
 [data-theme="biologist"] .msg .bubble,
 [data-theme="biologist"] .skill-row,
@@ -2222,8 +2221,47 @@ dialog.marketplace-dialog::backdrop { background: rgba(0,0,0,.48); backdrop-filt
 [data-theme="biologist"] .prompt-item,
 [data-theme="biologist"] .banner,
 [data-theme="biologist"] .boot-card {
-  background: var(--panel);
-  border-color: rgba(140, 218, 255, 0.22);
+  background: rgba(6, 21, 38, 0.72);
+  border: 1px solid rgba(103, 232, 249, 0.20);
+  box-shadow: 0 10px 30px rgba(2, 10, 22, 0.42), inset 0 1px 0 rgba(186, 230, 253, 0.08);
+  border-radius: 14px;
+}
+/* Harmonized dark-lab 「＋ 新建对话」 & session list cards */
+[data-theme="biologist"] .session-side .side-head .btn.primary {
+  width: 100%;
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.92), rgba(16, 185, 129, 0.88));
+  border: 1px solid rgba(103, 232, 249, 0.45);
+  box-shadow: 0 6px 20px rgba(14, 165, 233, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+[data-theme="biologist"] .session-side .side-head .btn.primary:hover {
+  filter: brightness(1.08);
+  box-shadow: 0 8px 26px rgba(34, 211, 238, 0.38);
+}
+[data-theme="biologist"] .session-item {
+  border-radius: 12px;
+  margin-bottom: 6px;
+  padding: 10px 12px;
+  transition: transform 140ms ease, border-color 140ms ease, background 140ms ease;
+}
+[data-theme="biologist"] .session-item:hover {
+  background: rgba(12, 38, 66, 0.82);
+  border-color: rgba(103, 232, 249, 0.38);
+}
+[data-theme="biologist"] .session-item.active {
+  background: linear-gradient(90deg, rgba(14, 116, 144, 0.38), rgba(8, 28, 50, 0.84));
+  border-color: rgba(103, 232, 249, 0.56);
+  box-shadow: inset 3px 0 0 #38bdf8, 0 6px 18px rgba(2, 12, 28, 0.36);
+}
+/* Airier left navigation rail spacing */
+.navigation-rail .nav-item,
+.nav .nav-item {
+  padding-top: 10px;
+  padding-bottom: 10px;
+  margin-bottom: 4px;
 }
 [data-theme="biologist"] .btn:not(.primary):not(.danger),
 [data-theme="biologist"] .chip,

@@ -164,14 +164,6 @@ export const PLUGINS: WorkbenchPlugin[] = [
     render: (c: PluginCtx) => <TasksView notify={c.notify} />,
   },
   {
-    id: "usage",
-    label: "用量",
-    icon: "◔",
-    order: 80,
-    description: "各 Agent 调用与用量记录",
-    render: (c: PluginCtx) => <UsageView notify={c.notify} />,
-  },
-  {
     id: "settings",
     label: "设置",
     icon: "⚙",
