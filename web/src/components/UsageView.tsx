@@ -65,7 +65,6 @@ export default function UsageView({ notify }: { notify: (text: string, type?: To
       <div className="page-head">
         <div>
           <h2>Agent 用量</h2>
-          <p className="muted">工作台自动识别本机已安装的 Agent CLI（DSH / Codex / Claude / Qoder / OpenCode 等），这里记录调用与输出。</p>
         </div>
         <button className="btn" onClick={load} disabled={loading}>{loading ? "刷新中…" : "刷新"}</button>
       </div>
@@ -94,11 +93,7 @@ export default function UsageView({ notify }: { notify: (text: string, type?: To
             ))}
           </tbody>
         </table>
-        {(data?.items || []).length === 0 && <div className="empty">还没有调用记录。去「灵敏度加满的工作台」发一条消息，或运行一段代码。</div>}
-      </div>
-
-      <div className="banner">
-        说明：这里只记录调用元数据（Agent、字符数、tokens）。各 Agent 自己的账号与费用由对应 CLI 管理。
+        {(data?.items || []).length === 0 && <div className="empty">暂无调用记录。</div>}
       </div>
     </div>
   );

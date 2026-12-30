@@ -14,7 +14,6 @@ import SkillsView from "./components/SkillsView";
 import EnvsView from "./components/EnvsView";
 import CoderView from "./components/CoderView";
 import FilesView from "./components/FilesView";
-import OrchestrationView from "./components/OrchestrationView";
 import McpView from "./components/McpView";
 import LiteratureView from "./components/LiteratureView";
 import TasksView from "./components/TasksView";
@@ -41,13 +40,14 @@ export type PluginCtx = {
   refreshUser: () => Promise<void>;
   refreshSkills: () => Promise<void>;
   refreshMeta: () => Promise<void>;
-  sendToChat: (prompt: string) => void;
+  sendToChat: (prompt: string, attachments?: string[]) => void;
   openWorkspacePicker: () => void;
   sendToCoder: (code: string, language: string) => void;
   navigate: (view: string) => void;
   pendingCode: {code: string; language: string} | null;
   consumePendingCode: () => void;
   pendingPrompt: string;
+  pendingAttachments: string[];
   consumePendingPrompt: () => void;
 };
 
@@ -85,12 +85,15 @@ export const PLUGINS: WorkbenchPlugin[] = [
         onUpdateSession={c.updateSession}
         onToggleSkill={c.toggleSkill}
         onRefreshSessions={c.refreshSessions}
+        onRefreshSkills={c.refreshSkills}
+        skillCategories={c.skillsData.categories.map((x) => x.name)}
         onRefreshUser={c.refreshUser}
         notify={c.notify}
         onOpenWorkspace={c.openWorkspacePicker}
         onSendToCoder={c.sendToCoder}
         onNavigate={c.navigate}
         pendingPrompt={c.pendingPrompt}
+        pendingAttachments={c.pendingAttachments}
         onConsumePendingPrompt={c.consumePendingPrompt}
       />
     ),
@@ -105,6 +108,7 @@ export const PLUGINS: WorkbenchPlugin[] = [
       <SkillsView
         data={c.skillsData}
         session={c.session}
+        sessions={c.sessions}
         onRefresh={c.refreshSkills}
         onToggleSkill={c.toggleSkill}
         notify={c.notify}
@@ -117,23 +121,15 @@ export const PLUGINS: WorkbenchPlugin[] = [
     icon: "▤",
     order: 30,
     description: "基础环境、venv、模板与系统探测",
-    render: (c: PluginCtx) => <EnvsView session={c.session} onRefreshMeta={c.refreshMeta} notify={c.notify} />,
+    render: (c: PluginCtx) => <EnvsView session={c.session} onRefreshMeta={c.refreshMeta} notify={c.notify} sendToChat={c.sendToChat} />,
   },
   {
     id: "coder",
-    label: "代码者",
+    label: "生信工坊",
     icon: "⌘",
     order: 40,
     description: "跨平台代码执行与 Notebook",
-    render: (c: PluginCtx) => <CoderView pendingCode={c.pendingCode} consumePendingCode={c.consumePendingCode} onSendToChat={c.sendToChat} computes={c.computes} session={c.session} notify={c.notify} onRefreshUser={c.refreshUser} onOpenWorkspace={c.openWorkspacePicker} />,
-  },
-  {
-    id: "orchestrate",
-    label: "编排",
-    icon: "⇄",
-    order: 45,
-    description: "多 Agent 并行/串行编排（DSH / Codex / Claude / OpenCode）",
-    render: (c: PluginCtx) => <OrchestrationView notify={c.notify} />,
+    render: (c: PluginCtx) => <CoderView user={c.user} pendingCode={c.pendingCode} consumePendingCode={c.consumePendingCode} onSendToChat={c.sendToChat} computes={c.computes} session={c.session} notify={c.notify} onRefreshUser={c.refreshUser} onOpenWorkspace={c.openWorkspacePicker} />,
   },
   {
     id: "mcp",
@@ -141,7 +137,7 @@ export const PLUGINS: WorkbenchPlugin[] = [
     icon: "⊛",
     order: 47,
     description: "生信 MCP 服务器与工具（PubMed / GEO / Ensembl / UniProt / PDB / KEGG …）",
-    render: (c: PluginCtx) => <McpView notify={c.notify} />,
+    render: (c: PluginCtx) => <McpView notify={c.notify} session={c.session} selectSession={c.selectSession} navigate={c.navigate} refreshSessions={c.refreshSessions} />,
   },
   {
     id: "files",
@@ -153,10 +149,10 @@ export const PLUGINS: WorkbenchPlugin[] = [
   },
   {
     id: "literature",
-    label: "RAG库速递",
+    label: "参考文献速递",
     icon: "▦",
     order: 60,
-    description: "文献检索与知识库（RAG）接入位",
+    description: "PubMed 参考文献检索、速递与本地知识库（RAG）",
     render: (c: PluginCtx) => <LiteratureView notify={c.notify} onSendToChat={c.sendToChat} />,
   },
   {
@@ -183,6 +179,7 @@ export const PLUGINS: WorkbenchPlugin[] = [
     description: "账号、模型、PubMed 与管理提示词",
     render: (c: PluginCtx) => (
       <SettingsView
+        onOpenBridge={() => { sessionStorage.setItem("bio-mcp-section", "bridge"); c.navigate("mcp"); }}
         user={c.user}
         models={c.models}
         settings={c.settings}

@@ -4,24 +4,40 @@ import type { ComputeInfo, ModelInfo, PromptItem, Session, ToastItem, User, Skil
 import { DEFAULT_PLUGIN_ID, PLUGINS, type PluginCtx } from "./plugins";
 import {
   DAY_NIGHT_MODES,
+  DEFAULT_BRAND_NAME,
   DEFAULT_CUSTOM_BG,
   THEMES,
+  WALLPAPER_PRESETS,
+  applyBrandToDocument,
   applyCustomVisuals,
   applyTheme,
+  readBrandLogo,
+  readBrandName,
   readCustomAlpha,
   readCustomBg,
+  readCustomBlur,
   readDayNightMode,
   readPairThemes,
   readTheme,
   resolveEffectiveTheme,
+  saveBrandLogo,
+  saveBrandName,
   saveCustomAlpha,
   saveCustomBg,
+  saveCustomBlur,
   saveDayNightMode,
   savePairThemes,
   type DayNightMode,
   type ThemeId,
 } from "./theme";
 import WorkspaceModal from "./components/WorkspaceModal";
+import BioPetOverlay, {
+  clampBioPetSize,
+  readBioPetEnabled,
+  readBioPetSize,
+  saveBioPetEnabled,
+  saveBioPetSize,
+} from "./components/BioPetOverlay";
 
 export type ViewId = string;
 
@@ -41,6 +57,7 @@ export default function App() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [pendingCode, setPendingCode] = useState<{code: string; language: string} | null>(null);
   const [pendingPrompt, setPendingPrompt] = useState("");
+  const [pendingAttachments, setPendingAttachments] = useState<string[]>([]);
   const [statusText, setStatusText] = useState("连接中…");
   const [theme, setTheme] = useState<ThemeId>(readTheme);
   const [dnMode, setDnMode] = useState<DayNightMode>(readDayNightMode);
@@ -49,7 +66,75 @@ export default function App() {
   const [themePopOpen, setThemePopOpen] = useState(false);
   const [wsModalOpen, setWsModalOpen] = useState(false);
   const [customAlpha, setCustomAlpha] = useState<number>(readCustomAlpha);
+  const [customBlur, setCustomBlur] = useState<number>(readCustomBlur);
   const [isCustomDefaultBg, setIsCustomDefaultBg] = useState<boolean>(() => readCustomBg() === DEFAULT_CUSTOM_BG);
+  const [brandLogo, setBrandLogo] = useState<string>(readBrandLogo);
+  const [brandName, setBrandName] = useState<string>(readBrandName);
+  const [petEnabled, setPetEnabled] = useState<boolean>(readBioPetEnabled);
+  const [petSize, setPetSize] = useState<number>(readBioPetSize);
+
+  useEffect(() => {
+    const syncBrand = () => {
+      setBrandName(readBrandName());
+      setBrandLogo(readBrandLogo());
+      applyBrandToDocument();
+    };
+    syncBrand();
+    window.addEventListener("bio-brand-changed", syncBrand);
+    return () => window.removeEventListener("bio-brand-changed", syncBrand);
+  }, []);
+
+  function handleBrandLogoUpload(file: File | null) {
+    if (!file) return;
+    if (!/^image\/(png|jpeg|svg\+xml|webp)$/.test(file.type)) {
+      notify("请选择 PNG / JPG / SVG / WebP 图片", "warn");
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      notify("Logo 超过 2MB，请压缩后再上传", "warn");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === "string" ? reader.result : "";
+      if (!dataUrl) return;
+      if (!saveBrandLogo(dataUrl)) {
+        notify("Logo 未能保存，请换一张更小的图片", "warn");
+        return;
+      }
+      window.dispatchEvent(new Event("bio-brand-changed"));
+      notify("品牌 Logo 已更新", "ok");
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function resetBrandLogo() {
+    saveBrandLogo("");
+    window.dispatchEvent(new Event("bio-brand-changed"));
+    notify("已恢复默认 Logo", "ok");
+  }
+
+  function updateBrandName(value: string) {
+    setBrandName(value);
+    if (value.trim()) saveBrandName(value);
+  }
+
+  function commitBrandName() {
+    const clean = saveBrandName(brandName);
+    setBrandName(clean);
+    window.dispatchEvent(new Event("bio-brand-changed"));
+  }
+
+  function updatePetEnabled(next: boolean) {
+    setPetEnabled(next);
+    saveBioPetEnabled(next);
+  }
+
+  function updatePetSize(next: number) {
+    const clean = clampBioPetSize(next);
+    setPetSize(clean);
+    saveBioPetSize(clean);
+  }
 
   const resolvedTheme = useMemo(
     () => resolveEffectiveTheme(theme, dnMode, pairThemes),
@@ -127,6 +212,15 @@ export default function App() {
     setToasts((prev) => [...prev, { id, text, type }]);
     window.setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 3200);
   }, []);
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("github_login") === "ok") {
+      notify("GitHub 登录成功", "ok");
+      url.searchParams.delete("github_login");
+      window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+    }
+  }, [notify]);
 
   const refreshUser = useCallback(async () => {
     try {
@@ -246,8 +340,9 @@ export default function App() {
     notify(has ? "已取消技能挂载" : "已挂载到当前会话");
   }
 
-  function sendToChat(prompt: string) {
+  function sendToChat(prompt: string, extraAttachments?: string[]) {
     setPendingPrompt(prompt);
+    setPendingAttachments(extraAttachments && extraAttachments.length ? extraAttachments : []);
     setView("chat");
   }
 
@@ -279,10 +374,14 @@ export default function App() {
       pendingCode,
       consumePendingCode: () => setPendingCode(null),
       pendingPrompt,
-      consumePendingPrompt: () => setPendingPrompt(""),
+      pendingAttachments,
+      consumePendingPrompt: () => {
+        setPendingPrompt("");
+        setPendingAttachments([]);
+      },
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [user, currentSession, sessions, models, computes, skillsData, settings, prompts, notify, refreshSessions, refreshUser, refreshSkills, refreshMeta, pendingPrompt, pendingCode]
+    [user, currentSession, sessions, models, computes, skillsData, settings, prompts, notify, refreshSessions, refreshUser, refreshSkills, refreshMeta, pendingPrompt, pendingAttachments, pendingCode]
   );
 
   const wsLabel = useMemo(() => {
@@ -300,8 +399,8 @@ export default function App() {
     return (
       <div className="center-screen">
         <div className="boot-card">
-          <div className="logo big">◈</div>
-          <h2>灵敏度加满的工作台</h2>
+          {brandLogo ? <img className="logo big brand-logo-img" src={brandLogo} alt={brandName} /> : <div className="logo big">◈</div>}
+          <h2>{brandName}</h2>
           <p>正在连接 FastAPI 后端 / Agent CLI / PubMed…</p>
         </div>
       </div>
@@ -311,11 +410,31 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand">
-          <span className="logo">◈</span>
+        <div
+          className="brand"
+          role="button"
+          tabIndex={0}
+          onClick={() => setThemePopOpen(true)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setThemePopOpen(true);
+            }
+          }}
+          title="点击设置品牌 Logo 与名称"
+        >
+          {brandLogo || user?.avatar_url ? (
+            <img
+              className="brand-logo-img"
+              src={brandLogo || user?.avatar_url}
+              alt={brandName}
+              referrerPolicy="no-referrer"
+            />
+          ) : (
+            <span className="logo">◈</span>
+          )}
           <div>
-            <b>灵敏度加满的工作台</b>
-            <small>生信分析 · 插件化工作台</small>
+            <b>{brandName}</b>
           </div>
         </div>
         <div className="top-right">
@@ -390,18 +509,88 @@ export default function App() {
                         }}
                       >
                         {THEMES.filter((t) => t.kind !== "day").map((t) => (
-                          <option key={t.id} value={t.id}>{t.id === "custom" ? "壁纸·暗夜" : t.label}</option>
+                          <option key={t.id} value={t.id}>
+                            {t.id === "custom" ? "插画·暗夜" : t.id === "genome" ? "🧬 基因序列·暗夜" : t.label}
+                          </option>
                         ))}
                       </select>
                     </label>
                   </div>
                 )}
                 <div className="divider" style={{ margin: "8px 0" }} />
+                <div className="small muted" style={{ marginBottom: 5 }}>品牌 Logo 与名称</div>
+                <div className="row" style={{ marginBottom: 6 }}>
+                  <label className="btn sm grow" style={{ textAlign: "center", cursor: "pointer", marginBottom: 0 }}>
+                    上传 Logo
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/svg+xml,image/webp"
+                      style={{ display: "none" }}
+                      onChange={(e) => {
+                        handleBrandLogoUpload(e.target.files?.[0] || null);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                  {brandLogo && (
+                    <button className="btn sm" onClick={resetBrandLogo}>重置 Logo</button>
+                  )}
+                </div>
+                <label className="small" style={{ marginBottom: 4 }}>
+                  品牌名称
+                  <input
+                    value={brandName}
+                    maxLength={40}
+                    placeholder={DEFAULT_BRAND_NAME}
+                    onChange={(e) => updateBrandName(e.target.value)}
+                    onBlur={commitBrandName}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                    }}
+                  />
+                </label>
+                <div className="divider" style={{ margin: "8px 0" }} />
+                <div className="small muted" style={{ marginBottom: 5 }}>内置壁纸主题快捷切换</div>
+                <div className="row" style={{ marginBottom: 8 }}>
+                  {WALLPAPER_PRESETS.map((wp) => (
+                    <button
+                      key={wp.id}
+                      className={"btn sm grow" + (theme === wp.theme ? " active" : "")}
+                      onClick={() => {
+                        setTheme(wp.theme);
+                        notify(`已切换壁纸主题：${wp.label}`, "ok");
+                      }}
+                    >
+                      {wp.label}
+                    </button>
+                  ))}
+                </div>
+                <label className="small biopet-pref-row">
+                  <span>🧬 生物学家桌宠 (BioPet)</span>
+                  <input
+                    type="checkbox"
+                    checked={petEnabled}
+                    onChange={(e) => updatePetEnabled(e.target.checked)}
+                  />
+                </label>
+                <label className="small">
+                  桌宠大小（{petSize}px）
+                  <input
+                    type="range"
+                    min={88}
+                    max={200}
+                    step={2}
+                    value={petSize}
+                    disabled={!petEnabled}
+                    onChange={(e) => updatePetSize(Number(e.target.value))}
+                  />
+                </label>
+                <div className="divider" style={{ margin: "8px 0" }} />
                 <label className="small">
                   壁纸卡片磨砂透明度（{Math.round(customAlpha * 100)}%）
                   <input
                     type="range"
-                    min={0.45}
+                    min={0.2}
                     max={0.94}
                     step={0.02}
                     value={customAlpha}
@@ -409,6 +598,21 @@ export default function App() {
                       const next = Number(e.target.value);
                       setCustomAlpha(next);
                       saveCustomAlpha(next);
+                    }}
+                  />
+                </label>
+                <label className="small">
+                  背景模糊度（{customBlur}px）
+                  <input
+                    type="range"
+                    min={0}
+                    max={24}
+                    step={1}
+                    value={customBlur}
+                    onChange={(e) => {
+                      const next = Number(e.target.value);
+                      setCustomBlur(next);
+                      saveCustomBlur(next);
                     }}
                   />
                 </label>
@@ -438,9 +642,17 @@ export default function App() {
           <button
             className="user-pill"
             onClick={() => setView("settings")}
-            title={(user?.email ? user.email + " · " : "") + "点击前往账号与设置"}
+            title={(user?.github_login ? "@" + user.github_login + " · " : "") + (user?.email ? user.email + " · " : "") + "点击前往账号与设置"}
           >
-            {user?.name || "账号"}
+            {user?.avatar_url && (
+              <img
+                className="user-avatar"
+                src={user.avatar_url}
+                alt={user.github_login || user.name || "avatar"}
+                referrerPolicy="no-referrer"
+              />
+            )}
+            <span className="user-pill-name">{user?.name || "账号"}</span>
           </button>
         </div>
       </header>
@@ -448,7 +660,7 @@ export default function App() {
       <div className={"shell-body" + (collapsed ? " rail-collapsed" : "")}>
         <nav className="navigation-rail" aria-label="工作台导航">
           <button className="rail-toggle btn sm" onClick={() => setCollapsed(v => !v)} aria-label={collapsed ? "展开导航" : "收起导航"}>{collapsed ? "☰" : "☰ 收起导航"}</button>
-          {[{label:"核心工作台",ids:["chat","orchestrate","coder"]},{label:"能力与工具",ids:["skills","mcp","literature"]},{label:"算力与资产",ids:["envs","files","tasks"]},{label:"系统",ids:["usage","settings"]}].map(group => <div className="nav-group" key={group.label}><div className="nav-group-label">{group.label}</div>{group.ids.map(id => {const n=PLUGINS.find(p => p.id===id)!;return <button key={n.id} aria-current={view===n.id?"page":undefined} className={"nav-tab"+(view===n.id?" active":"")} onClick={()=>setView(n.id)} title={n.label+" · "+n.description}><span className="ico">{n.icon}</span><span className="nav-label">{n.label}</span></button>;})}</div>)}
+          {[{label:"核心工作台",ids:["chat","coder"]},{label:"能力与工具",ids:["skills","mcp","literature"]},{label:"算力与资产",ids:["envs","files","tasks"]},{label:"系统",ids:["usage","settings"]}].map(group => <div className="nav-group" key={group.label}><div className="nav-group-label">{group.label}</div>{group.ids.map(id => {const n=PLUGINS.find(p => p.id===id); if (!n) return null; return <button key={n.id} aria-current={view===n.id?"page":undefined} className={"nav-tab"+(view===n.id?" active":"")} onClick={()=>setView(n.id)} title={n.label+" · "+n.description}><span className="ico">{n.icon}</span><span className="nav-label">{n.label}</span></button>;})}</div>)}
         </nav>
         <main className={"main view-" + view}>{active.render(ctx)}</main>
       </div>
@@ -463,6 +675,15 @@ export default function App() {
         onClose={() => setWsModalOpen(false)}
         onUpdated={(updated) => setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)))}
         notify={notify}
+      />
+
+      <BioPetOverlay
+        onNavigate={setView}
+        onSendToChat={sendToChat}
+        enabled={petEnabled}
+        size={petSize}
+        onToggleEnabled={updatePetEnabled}
+        onSizeChange={updatePetSize}
       />
 
       <div className="toasts">

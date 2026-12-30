@@ -11,7 +11,7 @@ from urllib.parse import quote, urlparse
 from fastapi import Body, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 
-from . import auth, db, rag_store
+from . import auth, db, rag_store, llm
 
 TRUNCATION = '\n[...已按上下文预算截断]'
 IMAGE_EXT = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg'}
@@ -22,9 +22,19 @@ def clipped(text, budget):
     return text if len(text) <= budget else text[:max(0, budget - len(TRUNCATION))] + TRUNCATION
 
 
+SKILL_SOP_HEADER = (
+    '## 已挂载 Skill 标准 SOP（最高执行优先级）\n'
+    '以下 Skill 为当前任务的标准化 SOP 契约：必须严格按其步骤顺序、统计参数、输入输出文件名与指定出图类型/样式执行，'
+    '严禁擅自跳步或临场改图；完成每步后核对质控并按 Skill 规定的图表清单输出 300 dpi PNG + 矢量 SVG。'
+)
+
+
 def skill_prompt_parts(rows):
-    parts = []
-    remaining = 24000
+    rows = list(rows)
+    if not rows:
+        return []
+    parts = [SKILL_SOP_HEADER]
+    remaining = 24000 - len(SKILL_SOP_HEADER) - 2
     for row in rows:
         part = f"### 技能：{row['name']}\n" + clipped(row['body'], 6000)
         if len(part) > remaining:
@@ -91,7 +101,7 @@ def register(main):
             ext = path.suffix.lower()
             size = path.stat().st_size
             if ext in IMAGE_EXT:
-                content = f'[图片文件，路径: {relative}]'
+                content = f'[图片文件，相对路径: {relative}，绝对路径: {path}；如用作绘图参考图，请直接读取该图片并以 Python/R 生信绘图代码复现，严禁调用 AI 生图]'
             elif ext == '.pdf':
                 if size > 20 * 1024 * 1024:
                     content = '[PDF 大于 20 MB，未提取预览]'
@@ -189,41 +199,10 @@ def register(main):
         target.write_bytes(data)
         return dict(ok=True, path=payload['path'], size=len(data), abs_path=str(target))
 
-    @app.get('/api/providers')
-    def providers(user=Depends(auth.current_user), conn=Depends(get_conn)):
-        return dict(ok=True, providers=[masked_provider(p) for p in conn.execute('SELECT * FROM api_providers WHERE user_id=? ORDER BY created_at', (user['id'],))], presets=PRESETS)
-
-    @app.post('/api/providers')
-    def provider_save(payload: dict = Body(...), user=Depends(auth.current_user), conn=Depends(get_conn)):
-        pid = str(payload.get('id') or 'provider-' + main.uuid.uuid4().hex)
-        old = conn.execute('SELECT * FROM api_providers WHERE id=?', (pid,)).fetchone()
-        if old and old['user_id'] != user['id']:
-            raise HTTPException(404, 'Provider not found')
-        values = dict(old) if old else dict(id=pid, user_id=user['id'], api_key='', enabled=1, created_at=db.now())
-        for key in ('name', 'base_url', 'api_key', 'model', 'enabled'):
-            if key in payload:
-                values[key] = payload[key]
-        for key in ('name', 'base_url', 'model'):
-            if not isinstance(values.get(key), str) or not values[key].strip():
-                raise HTTPException(400, key + ' is required')
-            values[key] = values[key].strip()
-        parsed = urlparse(values['base_url'])
-        if parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username or parsed.password:
-            raise HTTPException(400, 'base_url must be an HTTP(S) URL without credentials')
-        if not isinstance(values['api_key'], str):
-            raise HTTPException(400, 'api_key must be text')
-        values['enabled'] = int(bool(values['enabled']))
-        conn.execute('INSERT INTO api_providers(id,user_id,name,base_url,api_key,model,enabled,created_at) VALUES(:id,:user_id,:name,:base_url,:api_key,:model,:enabled,:created_at) ON CONFLICT(id) DO UPDATE SET name=excluded.name,base_url=excluded.base_url,api_key=excluded.api_key,model=excluded.model,enabled=excluded.enabled', values)
-        conn.commit()
-        return dict(ok=True, provider=masked_provider(values))
-
-    @app.delete('/api/providers/{provider_id}')
-    def provider_delete(provider_id: str, user=Depends(auth.current_user), conn=Depends(get_conn)):
-        cur = conn.execute('DELETE FROM api_providers WHERE id=? AND user_id=?', (provider_id, user['id']))
-        conn.commit()
-        if not cur.rowcount:
-            raise HTTPException(404, 'Provider not found')
-        return dict(ok=True)
+    @app.api_route('/api/providers', methods=['GET', 'POST', 'PUT', 'DELETE'])
+    @app.api_route('/api/providers/{provider_path:path}', methods=['GET', 'POST', 'PUT', 'DELETE'])
+    def providers_disabled(user=Depends(auth.current_user)):
+        raise HTTPException(410, llm.LOCAL_AGENT_ONLY_MESSAGE)
 
     @app.get('/api/rag/docs')
     def docs(user=Depends(auth.current_user), conn=Depends(get_conn)):

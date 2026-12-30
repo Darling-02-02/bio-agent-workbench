@@ -78,6 +78,10 @@ CN_MIRRORS: dict[str, dict[str, str]] = {
 }
 
 BIO_PY_PACKAGES: list[dict[str, Any]] = [
+    {'id': 'py_rdkit', 'pip': 'rdkit', 'module': 'rdkit', 'name': 'rdkit', 'desc': '结构生物学与分子分析', 'required': False},
+    {'id': 'py_biotite', 'pip': 'biotite', 'module': 'biotite', 'name': 'biotite', 'desc': '结构生物学与分子分析', 'required': False},
+    {'id': 'py_py3Dmol', 'pip': 'py3Dmol', 'module': 'py3Dmol', 'name': 'py3Dmol', 'desc': '结构生物学与分子分析', 'required': False},
+
     {"id": "py_biopython", "pip": "biopython", "module": "Bio", "name": "Biopython", "desc": "FASTA / GenBank / 序列与进化分析", "required": True},
     {"id": "py_pandas", "pip": "pandas", "module": "pandas", "name": "pandas", "desc": "表达矩阵与生信表格处理", "required": True},
     {"id": "py_numpy", "pip": "numpy", "module": "numpy", "name": "NumPy", "desc": "数值矩阵计算基础库", "required": True},
@@ -90,6 +94,13 @@ BIO_PY_PACKAGES: list[dict[str, Any]] = [
 ]
 
 BIO_CONDA_TOOLS: list[dict[str, Any]] = [
+    {'id': 'cli_pymol', 'bin': 'pymol', 'pkg': 'pymol-open-source', 'name': 'pymol', 'desc': '结构与生信分析', 'channel': 'conda-forge', 'windows': True},
+    {'id': 'cli_vina', 'bin': 'vina', 'pkg': 'vina', 'name': 'vina', 'desc': '结构与生信分析', 'channel': 'conda-forge', 'windows': True},
+    {'id': 'cli_mafft', 'bin': 'mafft', 'pkg': 'mafft', 'name': 'mafft', 'desc': '结构与生信分析', 'channel': 'bioconda', 'windows': False},
+    {'id': 'cli_iqtree2', 'bin': 'iqtree2', 'pkg': 'iqtree', 'name': 'iqtree2', 'desc': '结构与生信分析', 'channel': 'bioconda', 'windows': False},
+    {'id': 'cli_bcftools', 'bin': 'bcftools', 'pkg': 'bcftools', 'name': 'bcftools', 'desc': '结构与生信分析', 'channel': 'bioconda', 'windows': False},
+    {'id': 'cli_bedtools', 'bin': 'bedtools', 'pkg': 'bedtools', 'name': 'bedtools', 'desc': '结构与生信分析', 'channel': 'bioconda', 'windows': False},
+
     {"id": "cli_samtools", "bin": "samtools", "pkg": "samtools", "name": "samtools", "desc": "SAM/BAM/CRAM 比对文件处理"},
     {"id": "cli_seqkit", "bin": "seqkit", "pkg": "seqkit", "name": "SeqKit", "desc": "高速 FASTA/FASTQ 序列统计与转换"},
     {"id": "cli_blast", "bin": "blastn", "pkg": "blast", "name": "NCBI BLAST+", "desc": "本地核酸/蛋白序列比对"},
@@ -140,12 +151,12 @@ def _pip_cmd(packages: list[str], mirror: dict[str, str]) -> list[str]:
     return cmd
 
 
-def _conda_install_cmd(conda_exe: str, pkg: str, mirror: dict[str, str]) -> list[str]:
+def _conda_install_cmd(conda_exe: str, pkg: str, mirror: dict[str, str], channel: str = "bioconda") -> list[str]:
     base = mirror["conda_base"].rstrip("/")
     return [
         conda_exe, "install", "-y",
         "--override-channels",
-        "-c", f"{base}/cloud/bioconda",
+        "-c", f"{base}/cloud/{channel}",
         "-c", f"{base}/cloud/conda-forge",
         "-c", f"{base}/pkgs/main",
         pkg,
@@ -330,15 +341,15 @@ def scan_local_env(mirror_id: str | None = None) -> dict[str, Any]:
 
     for tool in BIO_CONDA_TOOLS:
         exe = shutil.which(tool["bin"])
-        can_auto = (not exe) and bool(conda_exe) and (not is_win)
+        can_auto = (not exe) and bool(conda_exe) and (not is_win or tool.get("windows", False))
         # Note: bioconda native binaries are mainly Linux/macOS; on Windows show conda mirror guidance cleanly.
-        preview = " ".join(_conda_install_cmd(conda_exe or "conda", tool["pkg"], mirror)) if (not exe and conda_exe) else ""
+        preview = " ".join(_conda_install_cmd(conda_exe or "conda", tool["pkg"], mirror, tool.get("channel", "bioconda"))) if (not exe and conda_exe) else ""
         items.append({
             "id": tool["id"],
             "category": "bio_software",
             "category_label": "生信专业软件",
             "name": tool["name"],
-            "desc": tool["desc"] + ("（Windows 推荐接入个人 Linux SSH 主机或 WSL 运行）" if (is_win and not exe) else ""),
+            "desc": tool["desc"] + ("（Windows 推荐接入个人 Linux SSH 主机或 WSL 运行）" if (is_win and not exe and not tool.get("windows", False)) else ""),
             "required": False,
             "installed": bool(exe),
             "version": "已安装" if exe else "",
@@ -346,7 +357,7 @@ def scan_local_env(mirror_id: str | None = None) -> dict[str, Any]:
             "can_auto_install": can_auto,
             "install_method": "conda" if can_auto else "manual_mirror",
             "install_cmd_preview": preview,
-            "mirror_download_url": f"{mirror['conda_base'].rstrip('/')}/cloud/bioconda/",
+            "mirror_download_url": f"{mirror['conda_base'].rstrip('/')}/cloud/{tool.get('channel', 'bioconda')}/",
         })
 
     detected_agents = agents.detected_agents()
@@ -448,12 +459,12 @@ def resolve_install_command(item_id: str, mirror_id: str | None = None) -> tuple
     # Conda bio CLI tools (non-Windows)
     for tool in BIO_CONDA_TOOLS:
         if tool["id"] == item_id:
-            if os.name == "nt":
+            if os.name == "nt" and not tool.get("windows", False):
                 raise ValueError(f"{tool['name']} 在 Windows 上不提供原生 Bioconda 包，请接入个人 Linux SSH 主机或 WSL 安装")
             conda_exe = shutil.which("conda") or shutil.which("mamba")
             if not conda_exe:
                 raise ValueError("未检测到 conda / mamba，请先安装 Miniconda")
-            return _conda_install_cmd(conda_exe, tool["pkg"], mirror), f"通过 Bioconda 中国镜像安装 {tool['name']}"
+            return _conda_install_cmd(conda_exe, tool["pkg"], mirror, tool.get("channel", "bioconda")), f"通过 Bioconda 中国镜像安装 {tool['name']}"
 
     raise ValueError(f"不支持自动安装的项：{item_id}")
 

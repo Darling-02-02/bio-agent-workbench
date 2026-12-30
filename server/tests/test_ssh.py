@@ -145,6 +145,124 @@ class RemoteProbe(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(ssh_manager.list_hosts(conn)["hosts"], [])
         conn.close()
 
+    def test_password_and_key_text_encrypted_and_never_leaked(self):
+        from app import config
+        conn = sqlite3.connect(":memory:")
+        conn.row_factory = sqlite3.Row
+        conn.executescript(db.SCHEMA)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch.object(config, "DATA_DIR", root), patch.object(ssh_manager, "SSH_CONFIG", root / "config"):
+                row = ssh_manager.add_host(conn, {
+                    "name": "gpu-box",
+                    "host": "10.0.0.9",
+                    "port": 2222,
+                    "username": "bio",
+                    "auth_type": "password",
+                    "password": "super-secret-password",
+                    "proxy_jump": "jump@bastion:2200",
+                })
+                self.assertEqual(row["auth_type"], "password")
+                self.assertTrue(row["has_password"])
+                self.assertEqual(row["proxy_jump"], "jump@bastion:2200")
+                self.assertNotIn("_password", row)
+                self.assertNotIn("password", row)
+                raw_db = conn.execute("SELECT password_enc FROM ssh_hosts WHERE id=?", (row["id"],)).fetchone()["password_enc"]
+                self.assertTrue(raw_db.startswith("enc:"))
+                self.assertNotIn("super-secret-password", raw_db)
+
+                # Update metadata without passing password preserves encrypted password
+                updated = ssh_manager.update_host(conn, row["id"], {"note": "A100"})
+                self.assertTrue(updated["has_password"])
+                internal = ssh_manager.find_host(conn, row["id"], include_secrets=True)
+                self.assertEqual(internal["_password"], "super-secret-password")
+
+                # ProxyJump is included in OpenSSH build_command and build_scp_command
+                cmd = ssh_manager.build_command({**updated, "auth_type": "agent"}, "uname -a")
+                self.assertIn("-J", cmd)
+                self.assertIn("jump@bastion:2200", cmd)
+        conn.close()
+
+    def test_parse_ssh_command_extracts_fields(self):
+        parsed = ssh_manager.parse_ssh_command("ssh -p 2222 -i ~/.ssh/lab.pem -J ops@jump.edu bio@192.168.1.50")
+        self.assertEqual(parsed["host"], "192.168.1.50")
+        self.assertEqual(parsed["port"], 2222)
+        self.assertEqual(parsed["username"], "bio")
+        self.assertEqual(parsed["identity_file"], "~/.ssh/lab.pem")
+        self.assertEqual(parsed["proxy_jump"], "ops@jump.edu")
+        self.assertEqual(parsed["auth_type"], "key_file")
+
+    async def test_password_host_routes_through_paramiko(self):
+        host = {
+            "id": "ssh-pw1",
+            "name": "pw-box",
+            "host": "10.0.0.2",
+            "port": 22,
+            "username": "alice",
+            "source": "manual",
+            "auth_type": "password",
+            "has_password": True,
+            "_password": "pw",
+        }
+        with patch.object(ssh_manager, "find_host", return_value=host), patch.object(
+            ssh_manager, "_paramiko_exec_sync", return_value={"exit_code": 0, "stdout": "YCFS_OK\nalice\npw-box\n", "stderr": "", "timed_out": False}
+        ) as mock_exec:
+            res = await ssh_manager.test_host(None, "ssh-pw1")
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["auth_type"], "password")
+            mock_exec.assert_called_once()
+
+    def test_isolated_env_scripts_are_workspace_scoped_and_io_oom_guarded(self):
+        uv_cmd, uv_path = ssh_manager.build_isolated_env_script(
+            engine="uv",
+            work_dir="/home/me/project/wb",
+            env_name="bio-uv",
+            packages=["biopython", "pandas"],
+            mirror_pypi="https://pypi.tuna.tsinghua.edu.cn/simple",
+            mirror_conda_base="https://mirrors.tuna.tsinghua.edu.cn/anaconda",
+        )
+        self.assertEqual(uv_path, "/home/me/project/wb/.envs/bio-uv")
+        self.assertIn("hdd_run", uv_cmd)
+        self.assertIn("ionice -c 3", uv_cmd)
+        self.assertIn("OMP_NUM_THREADS=2", uv_cmd)
+        self.assertIn("UV_CONCURRENT_DOWNLOADS=2", uv_cmd)
+        self.assertIn("pypi.tuna.tsinghua.edu.cn", uv_cmd)
+
+        conda_cmd, conda_path = ssh_manager.build_isolated_env_script(
+            engine="conda",
+            work_dir="/home/me/project/wb",
+            env_name="scrna",
+            packages=["python=3.11", "scanpy"],
+            mirror_pypi="https://pypi.tuna.tsinghua.edu.cn/simple",
+            mirror_conda_base="https://mirrors.tuna.tsinghua.edu.cn/anaconda",
+        )
+        self.assertEqual(conda_path, "/home/me/project/wb/.envs/scrna")
+        self.assertIn("--prefix", conda_cmd)
+        self.assertIn("CONDA_PKGS_DIRS", conda_cmd)
+        self.assertIn("bioconda", conda_cmd)
+
+        docker_cmd, docker_path = ssh_manager.build_isolated_env_script(
+            engine="docker",
+            work_dir="/home/me/project/wb",
+            env_name="dk-bio",
+            packages=[],
+            mirror_pypi="https://pypi.tuna.tsinghua.edu.cn/simple",
+            mirror_conda_base="https://mirrors.tuna.tsinghua.edu.cn/anaconda",
+            docker_image="python:3.11-slim",
+            mem_limit_gb=4,
+            cpu_limit=2,
+        )
+        self.assertTrue(docker_path.endswith("/.envs/dk-bio/run_docker.sh"))
+        self.assertIn("--memory=4g", docker_cmd)
+        self.assertIn("--cpus=2", docker_cmd)
+        self.assertIn("--pids-limit=256", docker_cmd)
+
+        # Rejects root dir and unsafe package names
+        with self.assertRaises(ValueError):
+            ssh_manager.build_isolated_env_script("uv", "/", "bad", ["pandas"], "https://pypi.tuna.tsinghua.edu.cn/simple", "https://mirrors.tuna.tsinghua.edu.cn/anaconda")
+        with self.assertRaises(ValueError):
+            ssh_manager.build_isolated_env_script("uv", "/home/me/wb", "bad", ["pandas;rm -rf /"], "https://pypi.tuna.tsinghua.edu.cn/simple", "https://mirrors.tuna.tsinghua.edu.cn/anaconda")
+
 
 if __name__ == "__main__":
     unittest.main()

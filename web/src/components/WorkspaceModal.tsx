@@ -9,6 +9,7 @@ type BrowseResponse = {
   parent: string;
   dirs: { name: string; path: string }[];
   roots: { label: string; path: string }[];
+  notice?: string;
 };
 
 export default function WorkspaceModal({
@@ -30,23 +31,32 @@ export default function WorkspaceModal({
   const [saving, setSaving] = useState(false);
   const [browse, setBrowse] = useState<BrowseResponse | null>(null);
   const [browsing, setBrowsing] = useState(false);
+  const [browseError, setBrowseError] = useState("");
   const [gateBlocked, setGateBlocked] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const [creatingFolder, setCreatingFolder] = useState(false);
 
-  async function loadDir(target = "") {
+  async function loadDir(target = "", allowFallback = true) {
     setBrowsing(true);
     setGateBlocked(false);
+    setBrowseError("");
+    const cleaned = target.trim().replace(/^["']|["']$/g, "");
     try {
-      const url = target ? `/api/fs/browse?path=${encodeURIComponent(target)}` : "/api/fs/browse";
+      const url = cleaned ? `/api/fs/browse?path=${encodeURIComponent(cleaned)}` : "/api/fs/browse";
       const r = await api<BrowseResponse>(url);
       setBrowse(r);
       setPathInput(r.path);
+      if (r.notice) setBrowseError(r.notice);
     } catch (e: any) {
       if (e instanceof ApiError && e.status === 403) {
         setGateBlocked(true);
+      } else if (allowFallback && cleaned) {
+        await loadDir("", false);
+        setBrowseError("无法打开指定目录，已切回默认目录浏览");
       } else {
-        notify("读取目录失败：" + (e?.message || String(e)), "warn");
+        const msg = e?.message || String(e);
+        setBrowseError("读取目录失败：" + msg);
+        notify("读取目录失败：" + msg, "warn");
       }
     } finally {
       setBrowsing(false);
@@ -58,7 +68,8 @@ export default function WorkspaceModal({
     const initial = session?.work_dir || session?.effective_work_dir || "";
     setPathInput(initial);
     setNewFolderName("");
-    loadDir(session?.work_dir || "");
+    setBrowseError("");
+    void loadDir(session?.work_dir || session?.effective_work_dir || "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, session?.id]);
 
@@ -69,21 +80,22 @@ export default function WorkspaceModal({
       notify("请先选择一个会话", "warn");
       return;
     }
+    const cleaned = nextPath.trim().replace(/^["']|["']$/g, "");
     setSaving(true);
     setGateBlocked(false);
     try {
       const r = await post<{ ok: boolean; session: Session }>(`/api/sessions/${session.id}/workspace`, {
-        work_dir: nextPath.trim(),
+        work_dir: cleaned,
         create_if_missing: createIfMissing,
         set_default: setDefault,
       });
       onUpdated(r.session);
-      notify(nextPath.trim() ? "工作区已切换：" + r.session.effective_work_dir : "已恢复默认会话工作区", "ok");
+      notify(cleaned ? "工作区已切换：" + r.session.effective_work_dir : "已恢复默认会话工作区", "ok");
       onClose();
     } catch (e: any) {
       if (e instanceof ApiError && e.status === 403) {
         setGateBlocked(true);
-        notify("指定自定义工作区需开启本机执行门控（YCFS_ENABLE_LOCAL_EXECUTION=1）", "warn");
+        notify("自定义工作区需要启用本机执行", "warn");
       } else {
         notify("切换工作区失败：" + (e?.message || String(e)), "bad");
       }
@@ -102,7 +114,7 @@ export default function WorkspaceModal({
       });
       setNewFolderName("");
       notify("已新建文件夹：" + r.path, "ok");
-      await loadDir(r.path);
+      await loadDir(r.path, false);
     } catch (e: any) {
       notify("新建文件夹失败：" + (e?.message || String(e)), "bad");
     } finally {
@@ -114,13 +126,8 @@ export default function WorkspaceModal({
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="指定工作区">
         <div className="section-heading">
-          <div>
-            <h3>指定工作区目录</h3>
-            <div className="small muted">
-              对话 Agent、代码者、Notebook 与文件页都会直接使用你指定的本机目录。
-            </div>
-          </div>
-          <button className="btn sm" onClick={onClose}>关闭</button>
+          <h3>指定工作区目录</h3>
+          <button type="button" className="btn sm" onClick={onClose}>关闭</button>
         </div>
 
         <div className="banner" style={{ marginBottom: 12 }}>
@@ -130,26 +137,36 @@ export default function WorkspaceModal({
 
         {gateBlocked && <ExecutionGate />}
 
-        <label>
-          目标工作区路径（绝对路径，例如 <code>F:\bio_projects\rnaseq</code>）
-          <div className="row" style={{ marginTop: 4 }}>
+        <div style={{ marginBottom: 12 }}>
+          <div className="small muted" style={{ marginBottom: 4 }}>
+            目标工作区路径（绝对路径，例如 <code>F:\bio_projects\rnaseq</code>，按回车或点「跳转浏览」）
+          </div>
+          <div className="row">
             <input
               className="grow mono"
               value={pathInput}
               onChange={(e) => setPathInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void loadDir(pathInput);
+                }
+              }}
               placeholder="输入或粘贴本机文件夹路径，或在下方点选"
             />
-            <button className="btn" onClick={() => loadDir(pathInput)} disabled={browsing}>
+            <button type="button" className="btn" onClick={() => void loadDir(pathInput)} disabled={browsing}>
               {browsing ? "打开中…" : "跳转浏览"}
             </button>
           </div>
-        </label>
+        </div>
+
+        {browseError && <div className="banner" style={{ marginBottom: 10 }}>{browseError}</div>}
 
         {browse && (
           <>
             <div className="fs-roots">
               {browse.roots.map((r) => (
-                <button key={r.path} className="chip-btn" onClick={() => loadDir(r.path)} title={r.path}>
+                <button type="button" key={r.path} className="chip-btn" onClick={() => void loadDir(r.path, false)} title={r.path}>
                   {r.label}
                 </button>
               ))}
@@ -160,7 +177,7 @@ export default function WorkspaceModal({
                 浏览：{browse.path}
               </span>
               {browse.parent && (
-                <button className="btn sm" onClick={() => loadDir(browse.parent)} disabled={browsing}>
+                <button type="button" className="btn sm" onClick={() => void loadDir(browse.parent, false)} disabled={browsing}>
                   ↑ 上一级
                 </button>
               )}
@@ -168,7 +185,7 @@ export default function WorkspaceModal({
 
             <div className="fs-dir-list">
               {browse.dirs.map((d) => (
-                <button key={d.path} className="fs-dir-item" onClick={() => loadDir(d.path)} title={d.path}>
+                <button type="button" key={d.path} className="fs-dir-item" onClick={() => void loadDir(d.path, false)} title={d.path}>
                   📁 {d.name}
                 </button>
               ))}
@@ -180,9 +197,15 @@ export default function WorkspaceModal({
                 className="grow"
                 value={newFolderName}
                 onChange={(e) => setNewFolderName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void createSubfolder();
+                  }
+                }}
                 placeholder="在当前浏览目录下新建子文件夹（可选）"
               />
-              <button className="btn sm" onClick={createSubfolder} disabled={!newFolderName.trim() || creatingFolder}>
+              <button type="button" className="btn sm" onClick={() => void createSubfolder()} disabled={!newFolderName.trim() || creatingFolder}>
                 {creatingFolder ? "创建中…" : "＋ 新建文件夹"}
               </button>
             </div>
@@ -201,12 +224,12 @@ export default function WorkspaceModal({
         </div>
 
         <div className="row" style={{ justifyContent: "space-between" }}>
-          <button className="btn" onClick={() => applyWorkspace("")} disabled={saving || !session?.work_dir}>
+          <button type="button" className="btn" onClick={() => void applyWorkspace("")} disabled={saving || !session?.work_dir}>
             恢复默认工作区
           </button>
           <div className="row">
-            <button className="btn" onClick={onClose}>取消</button>
-            <button className="btn primary" onClick={() => applyWorkspace(pathInput)} disabled={saving || !pathInput.trim()}>
+            <button type="button" className="btn" onClick={onClose}>取消</button>
+            <button type="button" className="btn primary" onClick={() => void applyWorkspace(pathInput)} disabled={saving || !pathInput.trim()}>
               {saving ? "应用中…" : "使用此目录作为工作区"}
             </button>
           </div>

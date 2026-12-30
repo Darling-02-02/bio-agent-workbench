@@ -75,6 +75,29 @@ class CustomWorkspaceTests(unittest.IsolatedAsyncioTestCase):
             reset = (await self.client.post(f"/api/sessions/{self.sid}/workspace", json={"work_dir": ""})).json()["session"]
             self.assertEqual(reset["work_dir"], "")
 
+    async def test_open_explorer_gated_and_safe(self):
+        with patch.dict(os.environ, {"YCFS_ENABLE_LOCAL_EXECUTION": "0"}):
+            blocked = await self.client.post("/api/fs/open-explorer", json={"session_id": self.sid})
+            self.assertEqual(blocked.status_code, 403)
+
+        with patch.dict(os.environ, {"YCFS_ENABLE_LOCAL_EXECUTION": "1"}):
+            await self.client.post(f"/api/sessions/{self.sid}/workspace", json={"work_dir": str(self.custom_dir)})
+            bad = await self.client.post("/api/fs/open-explorer", json={"session_id": self.sid, "path": "../outside.txt"})
+            self.assertEqual(bad.status_code, 400)
+
+            with patch("app.main.subprocess.Popen") as popen:
+                ok_dir = await self.client.post("/api/fs/open-explorer", json={"session_id": self.sid})
+                self.assertEqual(ok_dir.status_code, 200, ok_dir.text)
+                self.assertFalse(ok_dir.json()["is_file"])
+                self.assertTrue(popen.called)
+
+                ok_file = await self.client.post(
+                    "/api/fs/open-explorer",
+                    json={"session_id": self.sid, "path": "counts.tsv", "select": True},
+                )
+                self.assertEqual(ok_file.status_code, 200, ok_file.text)
+                self.assertTrue(ok_file.json()["is_file"])
+
 
 if __name__ == "__main__":
     unittest.main()

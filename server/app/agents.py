@@ -284,8 +284,12 @@ def _sanitize_dsh_patch(path: Path) -> None:
             pass
 
 
-def _mcp_stdio_command(tools=False) -> tuple[str, list[str]]:
+def _mcp_stdio_command(tools=False, struct=False) -> tuple[str, list[str]]:
     """Command that starts the bundled bioinformatics MCP server over stdio."""
+    if struct:
+        from . import mcp_manager
+        command, _ = mcp_manager._builtin_command("bio-struct")
+        return command[0], command[1:]
     if getattr(sys, "frozen", False):
         return sys.executable, ["--mcp-tools" if tools else "--mcp-bio"]
     return sys.executable, [str(Path(__file__).resolve().parent / ("bio_tools_mcp.py" if tools else "bio_mcp.py"))]
@@ -321,6 +325,9 @@ def _ensure_dsh_bio_mcp(home: Path) -> None:
     tools_cmd, tools_args = _mcp_stdio_command(True)
     block = block.replace("# <<< ycfs-managed-bio-mcp <<<", "    - id: ycfs-bio-tools-mcp\n      name: '@deepseek-ai/dsh-mcp-client'\n      config:\n        serverName: bio-tools\n        transport: stdio\n        command: " + json.dumps(tools_cmd) + "\n        args: " + json.dumps(tools_args) + "\n# <<< ycfs-managed-bio-mcp <<<")
     block = block.replace('# <<< ycfs-managed-bio-mcp <<<', '        env: ' + json.dumps({'YCFS_DATA_DIR':str(config.DATA_DIR)}) + '\n# <<< ycfs-managed-bio-mcp <<<')
+    struct_cmd, struct_args = _mcp_stdio_command(struct=True)
+    struct_block = ("    - id: ycfs-bio-struct-mcp\n      name: '@deepseek-ai/dsh-mcp-client'\n      config:\n        serverName: bio-struct\n        transport: stdio\n        command: " + json.dumps(struct_cmd) + "\n        args: " + json.dumps(struct_args) + "\n        env: " + json.dumps({'YCFS_DATA_DIR':str(config.DATA_DIR)}) + "\n")
+    block = block.replace('# <<< ycfs-managed-bio-mcp <<<', struct_block + '# <<< ycfs-managed-bio-mcp <<<')
     try:
         path.write_text(text.rstrip() + "\n" + block, encoding="utf-8")
     except OSError:
@@ -334,6 +341,8 @@ def _ensure_claude_mcp_config() -> Path:
     try:
         tools_cmd, tools_args = _mcp_stdio_command(True)
         data = {"mcpServers": {"bio": {"command": cmd, "args": args}, "bio-tools": {"command":tools_cmd,"args":tools_args}}}
+        struct_cmd, struct_args = _mcp_stdio_command(struct=True)
+        data['mcpServers']['bio-struct'] = {'command':struct_cmd, 'args':struct_args}
         for server in data['mcpServers'].values():
             server['env'] = {'YCFS_DATA_DIR':str(config.DATA_DIR)}
         path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -422,7 +431,7 @@ async def _kill_tree(proc) -> None:
         pass
 
 
-async def stream_agent(agent_id: str, prompt: str, cwd: Path, timeout: int = 300) -> AsyncIterator[dict]:
+async def stream_agent(agent_id: str, prompt: str, cwd: Path, timeout: int = 300, extra_env: dict | None = None) -> AsyncIterator[dict]:
     cmd = _command(agent_id, prompt)
     if not cmd:
         yield {"type": "error", "data": f"Agent 不可用: {agent_id}"}
@@ -434,7 +443,7 @@ async def stream_agent(agent_id: str, prompt: str, cwd: Path, timeout: int = 300
     proc = await asyncio.create_subprocess_exec(
         *cmd,
         cwd=str(cwd),
-        env=_env_for(agent_id),
+        env={**_env_for(agent_id), **(extra_env or {})},
         stdin=asyncio.subprocess.PIPE if use_stdin else None,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,

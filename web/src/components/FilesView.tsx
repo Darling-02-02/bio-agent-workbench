@@ -72,7 +72,6 @@ export default function FilesView({
       <div className="page-head">
         <div>
           <h2>文件</h2>
-          <p className="muted">会话工作区：上传文件、查看运行产物。路径与「代码者」执行目录一致。</p>
         </div>
         <div className="head-actions">
           {onOpenWorkspace && <button className="btn" onClick={onOpenWorkspace} disabled={!session}>指定工作区</button>}
@@ -115,7 +114,7 @@ export default function FilesView({
             ))}
           </tbody>
         </table>
-        {files.length === 0 && <div className="empty">会话工作区还没有文件。上传一个或用「代码者」生成产物。</div>}
+        {files.length === 0 && <div className="empty">暂无文件。</div>}
       </div><FilePreview sessionId={session?.id || ""} path={previewPath} notify={notify} onSendToChat={onSendToChat} /></div>
     </div>
   );

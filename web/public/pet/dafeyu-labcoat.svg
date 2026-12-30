@@ -1,0 +1,139 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" width="640" height="360">
+  <defs>
+    <!-- Crisp anime cel-shading gradients matched to DaFeiYu's palette -->
+    <linearGradient id="coatBody" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="52%" stop-color="#f2f7fc"/>
+      <stop offset="100%" stop-color="#d4e3f2"/>
+    </linearGradient>
+    <linearGradient id="coatShadow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#dbe9f7"/>
+      <stop offset="100%" stop-color="#b8d0e8"/>
+    </linearGradient>
+    <linearGradient id="coatLapel" x1="0" y1="0" x2="1" y2="0.6">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#dce9f7"/>
+    </linearGradient>
+    <linearGradient id="bioShirt" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1e3252"/>
+      <stop offset="100%" stop-color="#0f213b"/>
+    </linearGradient>
+    <linearGradient id="cyanGlow" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#2dd4bf"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Subtle dark contact shadow under coat lapels onto inner blouse -->
+  <g stroke="#243550" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round">
+
+    <!-- ===== Inner computational-biologist navy blouse & skirt trim ===== -->
+    <path d="M 294 216 Q 314 221 334 216 L 341 258 L 288 258 Z" fill="url(#bioShirt)"/>
+    <!-- Subtle inner teal lab shirt piping -->
+    <path d="M 298 242 Q 314 246 330 242" fill="none" stroke="#22d3ee" stroke-width="1.3" opacity="0.75"/>
+    <!-- Dark navy pleated inner skirt visible at open front hem -->
+    <path d="M 294 256 L 335 256 L 344 301 Q 314 306 285 301 Z" fill="#172844"/>
+    <path d="M 287 294 Q 314 299 342 294" fill="none" stroke="#38bdf8" stroke-width="1.2" opacity="0.7"/>
+    <!-- Center cute science bow/tie with cyan crystal core -->
+    <path d="M 314 222 L 304 218 Q 302 224 306 227 Z" fill="#0ea5e9" stroke="#1b304d" stroke-width="1.5"/>
+    <path d="M 314 222 L 324 218 Q 326 224 322 227 Z" fill="#0ea5e9" stroke="#1b304d" stroke-width="1.5"/>
+    <circle cx="314" cy="222" r="3.4" fill="url(#cyanGlow)" stroke="#1b304d" stroke-width="1.2"/>
+
+    <!-- ===== Left Sleeve (white lab coat) ===== -->
+    <path d="M 284 220 C 273 226, 265 240, 256 254 L 273 263 C 280 252, 286 243, 290 236 Z" fill="url(#coatBody)"/>
+    <!-- Sleeve underside cel-shadow -->
+    <path d="M 262 256 C 270 248, 279 239, 287 229 L 290 236 C 285 244, 279 253, 273 263 Z" fill="#c7dced" stroke="none"/>
+    <!-- Re-stroke left sleeve cleanly -->
+    <path d="M 284 220 C 273 226, 265 240, 256 254 L 273 263 C 280 252, 286 243, 290 236 Z" fill="none"/>
+    <!-- Left cuff cyan trim -->
+    <path d="M 258 250 L 275 259" fill="none" stroke="#38bdf8" stroke-width="1.8"/>
+
+    <!-- ===== Right Sleeve (white lab coat) ===== -->
+    <path d="M 344 220 C 355 227, 364 241, 374 255 L 355 264 C 349 252, 343 243, 339 236 Z" fill="url(#coatBody)"/>
+    <!-- Sleeve inner shadow -->
+    <path d="M 355 264 C 349 252, 343 243, 339 236 L 343 231 C 348 239, 355 248, 362 260 Z" fill="#c7dced" stroke="none"/>
+    <!-- Re-stroke right sleeve cleanly -->
+    <path d="M 344 220 C 355 227, 364 241, 374 255 L 355 264 C 349 252, 343 243, 339 236 Z" fill="none"/>
+    <!-- Right cuff cyan trim -->
+    <path d="M 353 260 L 372 251" fill="none" stroke="#38bdf8" stroke-width="1.8"/>
+
+    <!-- ===== Main Left Lab Coat Panel (flares over dress, keeps legs & tail free!) ===== -->
+    <path d="M 294 216
+             C 286 218, 281 224, 280 232
+             C 278 248, 270 272, 254 295
+             Q 278 304, 300 301
+             L 304 254
+             L 307 236
+             Z" fill="url(#coatBody)"/>
+    <!-- Left coat hem fold shadow -->
+    <path d="M 257 293 C 268 279, 276 263, 282 246 L 285 249 C 280 267, 274 282, 266 297 Q 260 296 257 293 Z" fill="url(#coatShadow)" stroke="none"/>
+    <!-- Left coat cyan inner hem stripe -->
+    <path d="M 257 293 Q 279 300 299 298" fill="none" stroke="#38bdf8" stroke-width="1.6" opacity="0.85"/>
+    <!-- Re-stroke left coat outer edge -->
+    <path d="M 294 216
+             C 286 218, 281 224, 280 232
+             C 278 248, 270 272, 254 295
+             Q 278 304, 300 301
+             L 304 254
+             L 307 236
+             Z" fill="none"/>
+
+    <!-- Left lower lab coat pocket -->
+    <path d="M 273 272 L 291 273 L 289 289 Q 280 291 271 288 Z" fill="#ebf3fb" stroke="#243550" stroke-width="1.5"/>
+    <path d="M 273 275 L 291 276" fill="none" stroke="#38bdf8" stroke-width="1.2"/>
+
+    <!-- ===== Main Right Lab Coat Panel ===== -->
+    <path d="M 334 216
+             C 342 218, 347 224, 349 232
+             C 351 248, 359 272, 375 295
+             Q 351 304, 329 301
+             L 325 254
+             L 321 236
+             Z" fill="url(#coatBody)"/>
+    <!-- Right coat inner shadow -->
+    <path d="M 372 293 C 361 279, 353 263, 347 246 L 344 249 C 349 267, 355 282, 363 297 Q 369 296 372 293 Z" fill="url(#coatShadow)" stroke="none"/>
+    <!-- Right coat cyan inner hem stripe -->
+    <path d="M 330 298 Q 350 300 372 293" fill="none" stroke="#38bdf8" stroke-width="1.6" opacity="0.85"/>
+    <!-- Re-stroke right coat outer edge -->
+    <path d="M 334 216
+             C 342 218, 347 224, 349 232
+             C 351 248, 359 272, 375 295
+             Q 351 304, 329 301
+             L 325 254
+             L 321 236
+             Z" fill="none"/>
+
+    <!-- Right lower pocket with cute mini glowing pipette & cyan pen -->
+    <path d="M 339 273 L 357 272 L 359 288 Q 350 291 341 289 Z" fill="#ebf3fb" stroke="#243550" stroke-width="1.5"/>
+    <!-- Mini blue pen & teal pipette tucked inside pocket -->
+    <rect x="344" y="264" width="3.5" height="10" rx="1" fill="#0ea5e9" stroke="#1b304d" stroke-width="1.0" transform="rotate(-8 345 269)"/>
+    <rect x="350" y="263" width="3.5" height="11" rx="1" fill="#2dd4bf" stroke="#1b304d" stroke-width="1.0" transform="rotate(6 351 268)"/>
+    <path d="M 339 276 L 357 275" fill="none" stroke="#38bdf8" stroke-width="1.2"/>
+
+    <!-- ===== Tailored Notched White Lapels ===== -->
+    <!-- Left Lapel -->
+    <path d="M 294 216 L 288 228 L 296 231 L 292 238 L 306 246 L 307 234 L 299 221 Z" fill="url(#coatLapel)" stroke="#243550" stroke-width="1.7"/>
+    <!-- Right Lapel -->
+    <path d="M 334 216 L 340 228 L 332 231 L 336 238 L 322 246 L 321 234 L 329 221 Z" fill="url(#coatLapel)" stroke="#243550" stroke-width="1.7"/>
+
+    <!-- ===== Lab Coat Collar Buttons (subtle pearl cyan) ===== -->
+    <circle cx="300" cy="259" r="2.2" fill="#e0f2fe" stroke="#243550" stroke-width="1.2"/>
+    <circle cx="300" cy="272" r="2.2" fill="#e0f2fe" stroke="#243550" stroke-width="1.2"/>
+
+    <!-- ===== Biologist ID Badge & Glowing DNA Emblem on Right Chest ===== -->
+    <g transform="translate(329, 249)">
+      <rect x="0" y="0" width="14" height="11" rx="2.2" fill="#f8fafc" stroke="#0284c7" stroke-width="1.3"/>
+      <rect x="0" y="0" width="14" height="3.2" rx="1.4" fill="#0ea5e9" stroke="none"/>
+      <!-- Mini cyan DNA double-helix squiggle on badge -->
+      <path d="M 3 7.5 Q 5 5, 7 7.5 T 11 7.5" fill="none" stroke="#0ea5e9" stroke-width="1.3" stroke-linecap="round"/>
+      <path d="M 3 6.2 Q 5 8.7, 7 6.2 T 11 6.2" fill="none" stroke="#14b8a6" stroke-width="1.1" stroke-linecap="round"/>
+    </g>
+
+    <!-- ===== Cute mini cyan stethoscope draped smoothly around shoulders ===== -->
+    <path d="M 294 219 C 292 233, 297 245, 307 247" fill="none" stroke="#0f766e" stroke-width="2.0"/>
+    <path d="M 334 219 C 336 233, 331 245, 321 247" fill="none" stroke="#0f766e" stroke-width="2.0"/>
+    <circle cx="307" cy="248" r="3.4" fill="#2dd4bf" stroke="#134e4a" stroke-width="1.2"/>
+    <circle cx="307" cy="248" r="1.4" fill="#ecfeff" stroke="none"/>
+
+  </g>
+</svg>

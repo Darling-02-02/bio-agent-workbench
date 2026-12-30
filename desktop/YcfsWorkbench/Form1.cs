@@ -8,6 +8,9 @@ namespace YcfsWorkbench;
 
 public partial class Form1 : Form
 {
+    private const string AppVersion = "0.4.0-dev";
+    private const string DefaultTitle = "灵敏度加满的工作台";
+
     private bool _started;
     private Process? _backend;
     private string _baseUrl = "";
@@ -16,9 +19,16 @@ public partial class Form1 : Form
     {
         InitializeComponent();
         KeyPreview = true;
+        ApplyWindowTitle();
         Load += async (_, _) => await StartAsync();
         FormClosing += (_, _) => StopOwnedBackend();
         KeyDown += OnKeyDown;
+    }
+
+    private void ApplyWindowTitle(string? documentTitle = null)
+    {
+        var baseName = string.IsNullOrWhiteSpace(documentTitle) ? DefaultTitle : documentTitle.Trim();
+        Text = $"{baseName} · v{AppVersion}";
     }
 
     private static string ResolveUrl()
@@ -135,6 +145,16 @@ public partial class Form1 : Form
 
             webView.CoreWebView2.Settings.AreDevToolsEnabled = true;
             webView.CoreWebView2.Settings.IsStatusBarEnabled = false;
+            webView.CoreWebView2.DocumentTitleChanged += (_, _) =>
+            {
+                var title = webView.CoreWebView2.DocumentTitle;
+                try
+                {
+                    if (IsHandleCreated) BeginInvoke(new Action(() => ApplyWindowTitle(title)));
+                    else ApplyWindowTitle(title);
+                }
+                catch { /* ignore */ }
+            };
             webView.CoreWebView2.NewWindowRequested += (_, e) =>
             {
                 e.Handled = true;
@@ -148,11 +168,15 @@ public partial class Form1 : Form
                         <html><meta charset="utf-8"><body style="font:15px/1.7 system-ui;background:#0b1220;color:#e2e8f0;padding:36px">
                         <h2>灵敏度加满的工作台暂时连不上</h2>
                         <p>目标地址：<code>{WebUtility.HtmlEncode(_baseUrl)}</code></p>
-                        <p>本机后端可能正在启动，或 Magpie 网关不可用。稍候按 <b>F5</b> 重试。</p>
+                        <p>本机后端可能正在启动，或服务暂时不可用。稍候按 <b>F5</b> 重试。</p>
                         <p style="color:#8fa3bf">错误：{WebUtility.HtmlEncode(e.WebErrorStatus.ToString())}</p>
                         </body></html>
                         """;
                     webView.CoreWebView2.NavigateToString(hint);
+                }
+                else
+                {
+                    ApplyWindowTitle(webView.CoreWebView2.DocumentTitle);
                 }
             };
 
@@ -162,7 +186,7 @@ public partial class Form1 : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "WebView2 初始化失败：\n" + ex.Message, "灵敏度加满的工作台", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(this, "WebView2 初始化失败：\n" + ex.Message, $"灵敏度加满的工作台 · v{AppVersion}", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 

@@ -1,5 +1,6 @@
 import EnvDoctorPanel from "./EnvDoctorPanel";
 import SshWorkbench from "./SshWorkbench";
+import SopSandboxPanel from "./SopSandboxPanel";
 import { useEffect, useState } from "react";
 import { api, del, post } from "../api";
 import type { EnvInfo, ToastItem, Session } from "../types";
@@ -25,14 +26,14 @@ type EnvResponse = {
 
 const SAMPLE_YAML = `name: scrna\ndependencies:\n  - python=3.11\n  - scanpy\n  - anndata\n  - pip:\n      - scanpy\n`;
 
-export default function EnvsView({ notify, session, onRefreshMeta }: { session: Session | null; onRefreshMeta: () => Promise<void>; notify: (text: string, type?: ToastItem["type"]) => void }) {
+export default function EnvsView({ notify, session, onRefreshMeta, sendToChat }: { session: Session | null; onRefreshMeta: () => Promise<void>; notify: (text: string, type?: ToastItem["type"]) => void; sendToChat: (prompt: string, attachments?: string[]) => void }) {
   const [data, setData] = useState<EnvResponse | null>(null);
   const [base, setBase] = useState("local");
   const [name, setName] = useState("");
   const [template, setTemplate] = useState("单细胞");
   const [yaml, setYaml] = useState(SAMPLE_YAML);
   const [creating, setCreating] = useState(false);
-  const [mode, setMode] = useState<"doctor" | "ssh" | "local">("doctor");
+  const [mode, setMode] = useState<"doctor" | "ssh" | "local" | "sop">("doctor");
 
   async function load() {
     try {
@@ -96,7 +97,6 @@ export default function EnvsView({ notify, session, onRefreshMeta }: { session: 
       <div className="page-head">
         <div>
           <h2>环境与个人 SSH 主机</h2>
-          <p className="muted">两层隔离：基础环境（系统 / conda / venv） + 对话私有层（后续扩展）。本机 Windows / Linux 通用。</p>
         </div>
         <button className="btn" onClick={load}>重新扫描</button>
       </div>
@@ -105,11 +105,14 @@ export default function EnvsView({ notify, session, onRefreshMeta }: { session: 
         <button className={"btn " + (mode === "doctor" ? "active" : "")} onClick={() => setMode("doctor")}>本机体检与国内镜像</button>
         <button className={"btn " + (mode === "ssh" ? "active" : "")} onClick={() => setMode("ssh")}>个人 SSH 主机</button>
         <button className={"btn " + (mode === "local" ? "active" : "")} onClick={() => setMode("local")}>本机 Python & Venv</button>
+        <button className={"btn " + (mode === "sop" ? "active" : "")} onClick={() => setMode("sop")}>标准化 SOP 沙箱</button>
       </div>
       {mode === "doctor" ? (
         <EnvDoctorPanel notify={notify} onRefreshMeta={onRefreshMeta} />
       ) : mode === "ssh" ? (
         <SshWorkbench session={session} notify={notify} onRefreshMeta={onRefreshMeta} />
+      ) : mode === "sop" ? (
+        <SopSandboxPanel session={session} sendToChat={sendToChat} notify={notify} />
       ) : <>
       <div className="stat-grid">
         <div className="stat-card"><span className="stat-k">操作系统</span><b>{sys?.os || "—"}</b><small>{sys?.platform || ""}</small></div>
@@ -122,7 +125,6 @@ export default function EnvsView({ notify, session, onRefreshMeta }: { session: 
       <div className="two-col">
         <div className="card">
           <h3>基础环境</h3>
-          <p className="muted small">当前会话默认使用这里选中的基础环境；本机代码执行使用系统 Python（venv 创建后可在下方看到路径）。</p>
           <select value={base} onChange={(e) => selectBase(e.target.value)} style={{ width: "100%" }}>
             <option value="local">local · 本机 Python/R</option>
             <option value="venv">venv · 使用已创建的 venv</option>
@@ -143,7 +145,6 @@ export default function EnvsView({ notify, session, onRefreshMeta }: { session: 
 
         <div className="card">
           <h3>新建环境</h3>
-          <p className="muted small">复刻版使用当前 Python 创建 venv（真实创建，可能需要几秒）；模板 / YAML 作为配置记录，不会自动 pip 安装重依赖。</p>
           <label>环境名<input value={name} onChange={(e) => setName(e.target.value)} placeholder="如：scrna-test" /></label>
           <label>内置模板
             <select value={template} onChange={(e) => setTemplate(e.target.value)}>
@@ -153,7 +154,6 @@ export default function EnvsView({ notify, session, onRefreshMeta }: { session: 
           <label>环境配置（YAML）<textarea rows={7} value={yaml} onChange={(e) => setYaml(e.target.value)} /></label>
           <div className="row">
             <button className="btn primary" onClick={createEnv} disabled={creating}>{creating ? "创建中…" : "创建 venv 环境"}</button>
-            <span className="muted small">创建目录：server/data/envs/&lt;name&gt;</span>
           </div>
         </div>
       </div>

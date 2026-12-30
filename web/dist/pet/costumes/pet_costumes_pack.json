@@ -1,0 +1,863 @@
+{
+  "schema_version": "1.0.0",
+  "character": "大肥鱼",
+  "reference_image": "/pet/biologist-chibi.png",
+  "delivery_status": {
+    "sprites": "5 generated RGB concept sprites saved; background normalization and identity polish required",
+    "webm": "not_generated",
+    "integration": "specification_only; existing sources unchanged"
+  },
+  "render_contract": {
+    "duration_ms": 3600,
+    "width": 640,
+    "height": 360,
+    "fps": 30,
+    "frames": 108,
+    "codec": "VP9",
+    "encoder": "libvpx-vp9",
+    "pixel_format": "yuva420p",
+    "container": "webm",
+    "audio": false,
+    "loop": true,
+    "alpha_required": true,
+    "background_source": "#FF00FF",
+    "camera": "locked",
+    "baseline_y": 332,
+    "subject_safe_box": [
+      110,
+      16,
+      530,
+      336
+    ],
+    "motion_units": "px at 640x360; scale all translations with viewport",
+    "endpoint": "conceptual 0% and 100% poses identical; encode frames 0..107 without a duplicated terminal frame"
+  },
+  "animation_contract": {
+    "whole_sprite_target": "sprite",
+    "css_fallback": "Only animate sprite on the flattened PNG after chroma keying. Other target names are future rig parts; do not animate the entire PNG for a hand or page track.",
+    "layered_rig_required_for": [
+      "book_page",
+      "pipette_hand",
+      "sample_hand",
+      "tail",
+      "head"
+    ],
+    "reduced_motion": "Disable CSS tracks and video autoplay; display a chroma-keyed still.",
+    "chroma_key": "Source PNG is opaque magenta and requires keying before runtime display; static PNG is not an alpha asset.",
+    "semantic_timeline": "i2v prompts and action_loops describe target motion, not completed video assets."
+  },
+  "sets": [
+    {
+      "id": "glasses_reading",
+      "label": "戴眼镜读顶刊",
+      "emoji": "📖",
+      "badge": "文献伴读",
+      "outfit_summary": "圆框青蓝细框配金边眼镜，原版白大褂；低头专注读厚精装文献。",
+      "props": [
+        "圆框青蓝/金边细框眼镜",
+        "打开的厚精装文献",
+        "青黄色荧光笔"
+      ],
+      "sprite_url": "/pet/costumes/glasses_reading.png",
+      "planned_webm": "glasses_reading.webm",
+      "image_status": "generated_draft_requires_background_normalization",
+      "action_loops": [
+        {
+          "id": "research_loop",
+          "duration_ms": 3600,
+          "timeline": [
+            {
+              "start_ms": 0,
+              "end_ms": 540,
+              "action": "起始姿态与轻呼吸"
+            },
+            {
+              "start_ms": 540,
+              "end_ms": 2520,
+              "action": "Read quietly, trace one line with the highlighter, gently turn one page and return to the original open spread without changing printed content. Blink once; tail and ahoge sway very slightly."
+            },
+            {
+              "start_ms": 2520,
+              "end_ms": 3600,
+              "action": "动作回落，与首帧姿态完全对齐"
+            }
+          ],
+          "tracks": [
+            {
+              "target": "sprite",
+              "duration_ms": 3600,
+              "delay_ms": 0,
+              "easing": "cubic-bezier(0.45,0,0.55,1)",
+              "iterations": "infinite",
+              "direction": "normal",
+              "transform_origin": "50% 80%",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "transform": "translateY(0px) rotate(0deg)"
+                },
+                {
+                  "offset": 0.15,
+                  "transform": "translateY(-1px) rotate(-0.4deg)"
+                },
+                {
+                  "offset": 0.35,
+                  "transform": "translateY(-2px) rotate(0deg)"
+                },
+                {
+                  "offset": 0.5,
+                  "transform": "translateY(-1px) rotate(0.4deg)"
+                },
+                {
+                  "offset": 0.7,
+                  "transform": "translateY(0px) rotate(0deg)"
+                },
+                {
+                  "offset": 0.85,
+                  "transform": "translateY(-1px) rotate(-0.2deg)"
+                },
+                {
+                  "offset": 1,
+                  "transform": "translateY(0px) rotate(0deg)"
+                }
+              ]
+            },
+            {
+              "target": "book_page",
+              "duration_ms": 3600,
+              "delay_ms": 0,
+              "easing": "cubic-bezier(0.45,0,0.55,1)",
+              "iterations": "infinite",
+              "direction": "normal",
+              "transform_origin": "0% 50%",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "transform": "rotateY(0deg)"
+                },
+                {
+                  "offset": 0.15,
+                  "transform": "rotateY(0deg)"
+                },
+                {
+                  "offset": 0.35,
+                  "transform": "rotateY(-45deg)"
+                },
+                {
+                  "offset": 0.5,
+                  "transform": "rotateY(-80deg)"
+                },
+                {
+                  "offset": 0.7,
+                  "transform": "rotateY(-35deg)"
+                },
+                {
+                  "offset": 0.85,
+                  "transform": "rotateY(0deg)"
+                },
+                {
+                  "offset": 1,
+                  "transform": "rotateY(0deg)"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "workbench_state_trigger": {
+        "display_state": "idle",
+        "context": "literature",
+        "match": "display_state AND context; celebrate overrides base state",
+        "priority": 20,
+        "legacy_api_clip": "idle",
+        "proposed_api_clip": "glasses_reading",
+        "proposed_url": "/api/pet/webm/glasses_reading",
+        "currently_registered": false
+      },
+      "speech_lines": [
+        "文献太厚？鱼鱼陪你读～",
+        "先看图，再捞关键结论！",
+        "这句值得划个重点呀。"
+      ],
+      "image_gen_prompt": "Use case: identity-preserve. Input image 1 is the exact identity and rendering reference, not a loose inspiration. Create ONE full-body desktop-pet sprite of Da Fei Yu, the same chibi blue whale-girl computational biologist. Preserve her exact face shape, huge blue eyes and highlights, curved blue ahoge, whale-fin side ears with sky-blue bows, royal-blue-to-cyan wavy hair silhouette, cyan DNA double-helix hairpin, blue whale tail, short soft anime chibi proportions, dark navy dress and shoes under the continuous seamless white lab coat, and delicate clean anime linework. Do not redesign her or change age, anatomy or palette. Wear thin teal-blue round glasses with fine gold rims, keeping both large blue eyes clearly recognizable. Hold an open thick hardcover research literature book at chest height and a pale yellow highlighter. Look down attentively at the pages with a small thoughtful mouth; one fingertip poised to turn a page. Keep book below face. Full body centered with the entire ahoge, tail, tools and shoes visible, generous clear margin, consistent grounded baseline, eye-level fixed view. Flat absolutely uniform solid #FF00FF magenta background (RGB 255,0,255), opaque, edge to edge; no gradients, texture, scenery, lettering, caption, watermark, floating icons, ground shadow or pink light spill. No magenta anywhere in the character or props. Opaque crisp character edges suitable for spotless chroma-key extraction. White coat must stay white. One pose only; no contact sheet. Render on a landscape 16:9 canvas, ideally 1280x720, suitable for later 640x360 fitting without stretching.",
+      "i2v_prompt": "Animate the provided glasses_reading.png as the exact same Da Fei Yu character, maintaining her face, big blue eyes, curved blue ahoge, whale-fin ears and sky-blue bows, royal-blue-to-cyan wavy hair, DNA hairpin, whale tail, seamless white lab coat, proportions and every costume prop. Read quietly, trace one line with the highlighter, gently turn one page and return to the original open spread without changing printed content. Blink once; tail and ahoge sway very slightly. Duration 3.6 seconds, seamless periodic loop; 30 fps, 108 frames, fixed 640x360 canvas, full body within x=110..530 y=16..336, grounded baseline y=332. Locked orthographic eye-level camera, no zoom, cuts, pan, text, morphing, added fingers or duplicate tools. First and conceptual final pose and velocity must match; do not append a duplicate last frame. Opaque character with clean fine edges. Final delivery: silent VP9-alpha .webm, yuva420p with real alpha, no backdrop, no ground shadow. If the model only renders RGB, retain flat solid #FF00FF outside the character without any pink spill, export a lossless frame sequence and chroma-key in post before VP9-alpha encoding; do not claim an RGB MP4 has transparency. Isolate subtle glass reflections and retain coat whites. No music or sound.",
+      "image_validation": {
+        "width": 1672,
+        "height": 941,
+        "mode": "RGB",
+        "alpha": false,
+        "exact_uniform_magenta": false,
+        "top_left_rgb": [
+          244,
+          14,
+          243
+        ],
+        "approx_subject_bbox": [
+          484,
+          8,
+          1183,
+          932
+        ],
+        "bbox_method": "foreground = not (R>180 and B>180 and G<110); approximate only",
+        "runtime_ready": false,
+        "required_fixes": [
+          "Normalize background to exact #FF00FF with a protected character matte; remove spill before extracting alpha.",
+          "Register identity against the reference; preserve face proportions and accessories.",
+          "Fit isolated subject to the render_contract safe box and align all grounded feet to y=332."
+        ]
+      }
+    },
+    {
+      "id": "pcr_pipette",
+      "label": "科研人做 PCR",
+      "emoji": "🧬",
+      "badge": "严谨加样",
+      "outfit_summary": "原版白大褂、蓝紫丁腈手套，护目镜推在头顶；竖直移液枪对准八连排管。",
+      "props": [
+        "蓝紫丁腈手套",
+        "头顶透明护目镜",
+        "微量移液枪及一次性枪头",
+        "8 连排 PCR 管与小管架"
+      ],
+      "sprite_url": "/pet/costumes/pcr_pipette.png",
+      "planned_webm": "pcr_pipette.webm",
+      "image_status": "generated_draft_requires_background_normalization",
+      "action_loops": [
+        {
+          "id": "research_loop",
+          "duration_ms": 3600,
+          "timeline": [
+            {
+              "start_ms": 0,
+              "end_ms": 540,
+              "action": "起始姿态与轻呼吸"
+            },
+            {
+              "start_ms": 540,
+              "end_ms": 2520,
+              "action": "Keep the rack steady. Slowly lower the pipette tip into the same PCR tube, depress the plunger once with a tiny thumb motion, pause, then raise it a few millimeters back to the exact starting position. No splashes or free-floating liquid."
+            },
+            {
+              "start_ms": 2520,
+              "end_ms": 3600,
+              "action": "动作回落，与首帧姿态完全对齐"
+            }
+          ],
+          "tracks": [
+            {
+              "target": "sprite",
+              "duration_ms": 3600,
+              "delay_ms": 0,
+              "easing": "cubic-bezier(0.45,0,0.55,1)",
+              "iterations": "infinite",
+              "direction": "normal",
+              "transform_origin": "50% 80%",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "transform": "translateY(0px)"
+                },
+                {
+                  "offset": 0.15,
+                  "transform": "translateY(-1px)"
+                },
+                {
+                  "offset": 0.35,
+                  "transform": "translateY(0px)"
+                },
+                {
+                  "offset": 0.5,
+                  "transform": "translateY(1px)"
+                },
+                {
+                  "offset": 0.7,
+                  "transform": "translateY(0px)"
+                },
+                {
+                  "offset": 0.85,
+                  "transform": "translateY(-1px)"
+                },
+                {
+                  "offset": 1,
+                  "transform": "translateY(0px)"
+                }
+              ]
+            },
+            {
+              "target": "pipette_hand",
+              "duration_ms": 3600,
+              "delay_ms": 0,
+              "easing": "cubic-bezier(0.45,0,0.55,1)",
+              "iterations": "infinite",
+              "direction": "normal",
+              "transform_origin": "50% 20%",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "transform": "translateY(0px)"
+                },
+                {
+                  "offset": 0.15,
+                  "transform": "translateY(2px)"
+                },
+                {
+                  "offset": 0.35,
+                  "transform": "translateY(4px)"
+                },
+                {
+                  "offset": 0.5,
+                  "transform": "translateY(4px)"
+                },
+                {
+                  "offset": 0.7,
+                  "transform": "translateY(2px)"
+                },
+                {
+                  "offset": 0.85,
+                  "transform": "translateY(0px)"
+                },
+                {
+                  "offset": 1,
+                  "transform": "translateY(0px)"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "workbench_state_trigger": {
+        "display_state": "working",
+        "context": "coder",
+        "match": "display_state AND context; celebrate overrides base state",
+        "priority": 20,
+        "legacy_api_clip": "working",
+        "proposed_api_clip": "pcr_pipette",
+        "proposed_url": "/api/pet/webm/pcr_pipette",
+        "currently_registered": false
+      },
+      "speech_lines": [
+        "枪头就位，稳稳加样～",
+        "八连排，也要一管管认真！",
+        "阴性对照安排好啦。"
+      ],
+      "image_gen_prompt": "Use case: identity-preserve. Input image 1 is the exact identity and rendering reference, not a loose inspiration. Create ONE full-body desktop-pet sprite of Da Fei Yu, the same chibi blue whale-girl computational biologist. Preserve her exact face shape, huge blue eyes and highlights, curved blue ahoge, whale-fin side ears with sky-blue bows, royal-blue-to-cyan wavy hair silhouette, cyan DNA double-helix hairpin, blue whale tail, short soft anime chibi proportions, dark navy dress and shoes under the continuous seamless white lab coat, and delicate clean anime linework. Do not redesign her or change age, anatomy or palette. Wear blue-violet nitrile gloves and clear protective goggles pushed onto her head without hiding the ahoge, DNA pin or whale ears. Hold a realistic vertical micropipette, tip pointing into one open tube of an eight-tube PCR strip in a compact rack held stable by the other hand. Focused precise expression. Show exactly eight connected small PCR tubes; equipment stays below her face. Full body centered with the entire ahoge, tail, tools and shoes visible, generous clear margin, consistent grounded baseline, eye-level fixed view. Flat absolutely uniform solid #FF00FF magenta background (RGB 255,0,255), opaque, edge to edge; no gradients, texture, scenery, lettering, caption, watermark, floating icons, ground shadow or pink light spill. No magenta anywhere in the character or props. Opaque crisp character edges suitable for spotless chroma-key extraction. White coat must stay white. One pose only; no contact sheet. Render on a landscape 16:9 canvas, ideally 1280x720, suitable for later 640x360 fitting without stretching.",
+      "i2v_prompt": "Animate the provided pcr_pipette.png as the exact same Da Fei Yu character, maintaining her face, big blue eyes, curved blue ahoge, whale-fin ears and sky-blue bows, royal-blue-to-cyan wavy hair, DNA hairpin, whale tail, seamless white lab coat, proportions and every costume prop. Keep the rack steady. Slowly lower the pipette tip into the same PCR tube, depress the plunger once with a tiny thumb motion, pause, then raise it a few millimeters back to the exact starting position. No splashes or free-floating liquid. Duration 3.6 seconds, seamless periodic loop; 30 fps, 108 frames, fixed 640x360 canvas, full body within x=110..530 y=16..336, grounded baseline y=332. Locked orthographic eye-level camera, no zoom, cuts, pan, text, morphing, added fingers or duplicate tools. First and conceptual final pose and velocity must match; do not append a duplicate last frame. Opaque character with clean fine edges. Final delivery: silent VP9-alpha .webm, yuva420p with real alpha, no backdrop, no ground shadow. If the model only renders RGB, retain flat solid #FF00FF outside the character without any pink spill, export a lossless frame sequence and chroma-key in post before VP9-alpha encoding; do not claim an RGB MP4 has transparency. Isolate subtle glass reflections and retain coat whites. No music or sound.",
+      "image_validation": {
+        "width": 1672,
+        "height": 941,
+        "mode": "RGB",
+        "alpha": false,
+        "exact_uniform_magenta": false,
+        "top_left_rgb": [
+          241,
+          15,
+          239
+        ],
+        "approx_subject_bbox": [
+          501,
+          12,
+          1169,
+          929
+        ],
+        "bbox_method": "foreground = not (R>180 and B>180 and G<110); approximate only",
+        "runtime_ready": false,
+        "required_fixes": [
+          "Normalize background to exact #FF00FF with a protected character matte; remove spill before extracting alpha.",
+          "Register identity against the reference; preserve face proportions and accessories.",
+          "Fit isolated subject to the render_contract safe box and align all grounded feet to y=332."
+        ]
+      }
+    },
+    {
+      "id": "clean_bench",
+      "label": "超净台前操作",
+      "emoji": "🧴",
+      "badge": "无菌操作",
+      "outfit_summary": "原版白大褂、一次性蓝帽露出鲸鱼耳和呆毛；蓝色无菌袖套与手套，玻璃挡板轻反光。",
+      "props": [
+        "一次性蓝帽（鲸鱼耳与呆毛外露）",
+        "无菌袖套与蓝色手套",
+        "酒精喷壶（静置）",
+        "密闭小样品管",
+        "紧凑超净台玻璃挡板"
+      ],
+      "sprite_url": "/pet/costumes/clean_bench.png",
+      "planned_webm": "clean_bench.webm",
+      "image_status": "generated_draft_requires_background_normalization",
+      "action_loops": [
+        {
+          "id": "research_loop",
+          "duration_ms": 3600,
+          "timeline": [
+            {
+              "start_ms": 0,
+              "end_ms": 540,
+              "action": "起始姿态与轻呼吸"
+            },
+            {
+              "start_ms": 540,
+              "end_ms": 2520,
+              "action": "Perform a gentle two-way rocking motion of the closed sample tube behind the glass sash, keeping both gloves within the work area. Pause in the center and return exactly to the starting pose. Keep spray bottle and glass sash stationary; no spraying, no dramatic reflections."
+            },
+            {
+              "start_ms": 2520,
+              "end_ms": 3600,
+              "action": "动作回落，与首帧姿态完全对齐"
+            }
+          ],
+          "tracks": [
+            {
+              "target": "sprite",
+              "duration_ms": 3600,
+              "delay_ms": 0,
+              "easing": "cubic-bezier(0.45,0,0.55,1)",
+              "iterations": "infinite",
+              "direction": "normal",
+              "transform_origin": "50% 80%",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "transform": "rotate(0deg)"
+                },
+                {
+                  "offset": 0.15,
+                  "transform": "rotate(-0.4deg)"
+                },
+                {
+                  "offset": 0.35,
+                  "transform": "rotate(0.4deg)"
+                },
+                {
+                  "offset": 0.5,
+                  "transform": "rotate(0deg)"
+                },
+                {
+                  "offset": 0.7,
+                  "transform": "rotate(-0.4deg)"
+                },
+                {
+                  "offset": 0.85,
+                  "transform": "rotate(0.2deg)"
+                },
+                {
+                  "offset": 1,
+                  "transform": "rotate(0deg)"
+                }
+              ]
+            },
+            {
+              "target": "sample_hand",
+              "duration_ms": 3600,
+              "delay_ms": 0,
+              "easing": "cubic-bezier(0.45,0,0.55,1)",
+              "iterations": "infinite",
+              "direction": "normal",
+              "transform_origin": "50% 90%",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "transform": "rotate(0deg)"
+                },
+                {
+                  "offset": 0.15,
+                  "transform": "rotate(-6deg)"
+                },
+                {
+                  "offset": 0.35,
+                  "transform": "rotate(6deg)"
+                },
+                {
+                  "offset": 0.5,
+                  "transform": "rotate(0deg)"
+                },
+                {
+                  "offset": 0.7,
+                  "transform": "rotate(-6deg)"
+                },
+                {
+                  "offset": 0.85,
+                  "transform": "rotate(3deg)"
+                },
+                {
+                  "offset": 1,
+                  "transform": "rotate(0deg)"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "workbench_state_trigger": {
+        "display_state": "working",
+        "context": "sop",
+        "match": "display_state AND context; celebrate overrides base state",
+        "priority": 20,
+        "legacy_api_clip": "working",
+        "proposed_api_clip": "clean_bench",
+        "proposed_url": "/api/pet/webm/clean_bench",
+        "currently_registered": false
+      },
+      "speech_lines": [
+        "袖口收好，轻轻操作～",
+        "无菌小结界，启动！",
+        "样品轻轻晃，心里稳稳当。"
+      ],
+      "image_gen_prompt": "Use case: identity-preserve. Input image 1 is the exact identity and rendering reference, not a loose inspiration. Create ONE full-body desktop-pet sprite of Da Fei Yu, the same chibi blue whale-girl computational biologist. Preserve her exact face shape, huge blue eyes and highlights, curved blue ahoge, whale-fin side ears with sky-blue bows, royal-blue-to-cyan wavy hair silhouette, cyan DNA double-helix hairpin, blue whale tail, short soft anime chibi proportions, dark navy dress and shoes under the continuous seamless white lab coat, and delicate clean anime linework. Do not redesign her or change age, anatomy or palette. Add a disposable light blue cap with openings leaving her whale-fin ears, bows and ahoge fully visible, sterile pale blue sleeve covers and blue gloves. Hold a capped sample tube for gentle mixing. A small alcohol spray bottle rests upright beside a compact lower-front clean-bench glass sash with only two subtle pale cyan reflection strokes. Keep the face unobstructed; depict only the small attached workstation props, no room or rectangular background panel. No aerosol cloud. Full body centered with the entire ahoge, tail, tools and shoes visible, generous clear margin, consistent grounded baseline, eye-level fixed view. Flat absolutely uniform solid #FF00FF magenta background (RGB 255,0,255), opaque, edge to edge; no gradients, texture, scenery, lettering, caption, watermark, floating icons, ground shadow or pink light spill. No magenta anywhere in the character or props. Opaque crisp character edges suitable for spotless chroma-key extraction. White coat must stay white. One pose only; no contact sheet. Render on a landscape 16:9 canvas, ideally 1280x720, suitable for later 640x360 fitting without stretching.",
+      "i2v_prompt": "Animate the provided clean_bench.png as the exact same Da Fei Yu character, maintaining her face, big blue eyes, curved blue ahoge, whale-fin ears and sky-blue bows, royal-blue-to-cyan wavy hair, DNA hairpin, whale tail, seamless white lab coat, proportions and every costume prop. Perform a gentle two-way rocking motion of the closed sample tube behind the glass sash, keeping both gloves within the work area. Pause in the center and return exactly to the starting pose. Keep spray bottle and glass sash stationary; no spraying, no dramatic reflections. Duration 3.6 seconds, seamless periodic loop; 30 fps, 108 frames, fixed 640x360 canvas, full body within x=110..530 y=16..336, grounded baseline y=332. Locked orthographic eye-level camera, no zoom, cuts, pan, text, morphing, added fingers or duplicate tools. First and conceptual final pose and velocity must match; do not append a duplicate last frame. Opaque character with clean fine edges. Final delivery: silent VP9-alpha .webm, yuva420p with real alpha, no backdrop, no ground shadow. If the model only renders RGB, retain flat solid #FF00FF outside the character without any pink spill, export a lossless frame sequence and chroma-key in post before VP9-alpha encoding; do not claim an RGB MP4 has transparency. Isolate subtle glass reflections and retain coat whites. No music or sound.",
+      "image_validation": {
+        "width": 1672,
+        "height": 941,
+        "mode": "RGB",
+        "alpha": false,
+        "exact_uniform_magenta": false,
+        "top_left_rgb": [
+          240,
+          13,
+          240
+        ],
+        "approx_subject_bbox": [
+          484,
+          11,
+          1155,
+          920
+        ],
+        "bbox_method": "foreground = not (R>180 and B>180 and G<110); approximate only",
+        "runtime_ready": false,
+        "required_fixes": [
+          "Normalize background to exact #FF00FF with a protected character matte; remove spill before extracting alpha.",
+          "Register identity against the reference; preserve face proportions and accessories.",
+          "Fit isolated subject to the render_contract safe box and align all grounded feet to y=332."
+        ]
+      }
+    },
+    {
+      "id": "running_gel_plate",
+      "label": "摇菌送样",
+      "emoji": "🧫",
+      "badge": "样品快递",
+      "outfit_summary": "原版白大褂与实验手套，握紧封口锥形瓶；淡琥珀色 LB 菌液，小幅活力踏步。",
+      "props": [
+        "蓝色实验手套",
+        "带透气封口的锥形瓶",
+        "淡琥珀色 LB 菌液"
+      ],
+      "sprite_url": "/pet/costumes/running_gel_plate.png",
+      "planned_webm": "running_gel_plate.webm",
+      "image_status": "generated_draft_requires_background_normalization",
+      "action_loops": [
+        {
+          "id": "research_loop",
+          "duration_ms": 3600,
+          "timeline": [
+            {
+              "start_ms": 0,
+              "end_ms": 540,
+              "action": "起始姿态与轻呼吸"
+            },
+            {
+              "start_ms": 540,
+              "end_ms": 2520,
+              "action": "Make two small buoyant in-place steps with a restrained alternating leg motion and gentle tail swish while holding the sealed flask steady, followed by a small controlled circular swirl of its pale amber contents. Do not travel across the canvas or spill. End at the identical planted starting pose."
+            },
+            {
+              "start_ms": 2520,
+              "end_ms": 3600,
+              "action": "动作回落，与首帧姿态完全对齐"
+            }
+          ],
+          "tracks": [
+            {
+              "target": "sprite",
+              "duration_ms": 3600,
+              "delay_ms": 0,
+              "easing": "cubic-bezier(0.45,0,0.55,1)",
+              "iterations": "infinite",
+              "direction": "normal",
+              "transform_origin": "50% 80%",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "transform": "translateY(0px) rotate(0deg)"
+                },
+                {
+                  "offset": 0.15,
+                  "transform": "translateY(-3px) rotate(-1deg)"
+                },
+                {
+                  "offset": 0.35,
+                  "transform": "translateY(0px) rotate(0deg)"
+                },
+                {
+                  "offset": 0.5,
+                  "transform": "translateY(-3px) rotate(1deg)"
+                },
+                {
+                  "offset": 0.7,
+                  "transform": "translateY(0px) rotate(0deg)"
+                },
+                {
+                  "offset": 0.85,
+                  "transform": "translateY(-1px) rotate(-0.4deg)"
+                },
+                {
+                  "offset": 1,
+                  "transform": "translateY(0px) rotate(0deg)"
+                }
+              ]
+            },
+            {
+              "target": "tail",
+              "duration_ms": 3600,
+              "delay_ms": 0,
+              "easing": "cubic-bezier(0.45,0,0.55,1)",
+              "iterations": "infinite",
+              "direction": "normal",
+              "transform_origin": "15% 50%",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "transform": "rotate(0deg)"
+                },
+                {
+                  "offset": 0.15,
+                  "transform": "rotate(-5deg)"
+                },
+                {
+                  "offset": 0.35,
+                  "transform": "rotate(0deg)"
+                },
+                {
+                  "offset": 0.5,
+                  "transform": "rotate(5deg)"
+                },
+                {
+                  "offset": 0.7,
+                  "transform": "rotate(0deg)"
+                },
+                {
+                  "offset": 0.85,
+                  "transform": "rotate(-2deg)"
+                },
+                {
+                  "offset": 1,
+                  "transform": "rotate(0deg)"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "workbench_state_trigger": {
+        "display_state": "working",
+        "context": "running",
+        "match": "display_state AND context; celebrate overrides base state",
+        "priority": 20,
+        "legacy_api_clip": "working",
+        "proposed_api_clip": "running_gel_plate",
+        "proposed_url": "/api/pet/webm/running_gel_plate",
+        "currently_registered": false
+      },
+      "speech_lines": [
+        "菌菌慢慢长，鱼鱼忙忙忙～",
+        "样品抱稳，开工啦！",
+        "LB 小旋涡，轻轻摇一摇。"
+      ],
+      "image_gen_prompt": "Use case: identity-preserve. Input image 1 is the exact identity and rendering reference, not a loose inspiration. Create ONE full-body desktop-pet sprite of Da Fei Yu, the same chibi blue whale-girl computational biologist. Preserve her exact face shape, huge blue eyes and highlights, curved blue ahoge, whale-fin side ears with sky-blue bows, royal-blue-to-cyan wavy hair silhouette, cyan DNA double-helix hairpin, blue whale tail, short soft anime chibi proportions, dark navy dress and shoes under the continuous seamless white lab coat, and delicate clean anime linework. Do not redesign her or change age, anatomy or palette. Wear blue laboratory gloves and carry one securely sealed Erlenmeyer flask containing a small amount of pale amber LB culture medium, held safely at waist height. Lively tiny in-place step pose, energetic eyes, restrained tail swish and lifted coat hem. Keep liquid contained and flask upright; not a dangerous sprint. No gel apparatus is needed despite the internal asset ID. Full body centered with the entire ahoge, tail, tools and shoes visible, generous clear margin, consistent grounded baseline, eye-level fixed view. Flat absolutely uniform solid #FF00FF magenta background (RGB 255,0,255), opaque, edge to edge; no gradients, texture, scenery, lettering, caption, watermark, floating icons, ground shadow or pink light spill. No magenta anywhere in the character or props. Opaque crisp character edges suitable for spotless chroma-key extraction. White coat must stay white. One pose only; no contact sheet. Render on a landscape 16:9 canvas, ideally 1280x720, suitable for later 640x360 fitting without stretching.",
+      "i2v_prompt": "Animate the provided running_gel_plate.png as the exact same Da Fei Yu character, maintaining her face, big blue eyes, curved blue ahoge, whale-fin ears and sky-blue bows, royal-blue-to-cyan wavy hair, DNA hairpin, whale tail, seamless white lab coat, proportions and every costume prop. Make two small buoyant in-place steps with a restrained alternating leg motion and gentle tail swish while holding the sealed flask steady, followed by a small controlled circular swirl of its pale amber contents. Do not travel across the canvas or spill. End at the identical planted starting pose. Duration 3.6 seconds, seamless periodic loop; 30 fps, 108 frames, fixed 640x360 canvas, full body within x=110..530 y=16..336, grounded baseline y=332. Locked orthographic eye-level camera, no zoom, cuts, pan, text, morphing, added fingers or duplicate tools. First and conceptual final pose and velocity must match; do not append a duplicate last frame. Opaque character with clean fine edges. Final delivery: silent VP9-alpha .webm, yuva420p with real alpha, no backdrop, no ground shadow. If the model only renders RGB, retain flat solid #FF00FF outside the character without any pink spill, export a lossless frame sequence and chroma-key in post before VP9-alpha encoding; do not claim an RGB MP4 has transparency. Isolate subtle glass reflections and retain coat whites. No music or sound.",
+      "image_validation": {
+        "width": 1672,
+        "height": 941,
+        "mode": "RGB",
+        "alpha": false,
+        "exact_uniform_magenta": false,
+        "top_left_rgb": [
+          241,
+          13,
+          241
+        ],
+        "approx_subject_bbox": [
+          501,
+          10,
+          1161,
+          900
+        ],
+        "bbox_method": "foreground = not (R>180 and B>180 and G<110); approximate only",
+        "runtime_ready": false,
+        "required_fixes": [
+          "Normalize background to exact #FF00FF with a protected character matte; remove spill before extracting alpha.",
+          "Register identity against the reference; preserve face proportions and accessories.",
+          "Fit isolated subject to the render_contract safe box and align all grounded feet to y=332."
+        ]
+      }
+    },
+    {
+      "id": "inspect_petri",
+      "label": "培养皿菌落计数",
+      "emoji": "🔬",
+      "badge": "菌落复核",
+      "outfit_summary": "原版白大褂与手套，举起封闭培养皿；可爱青绿色荧光菌落，记号笔点数。",
+      "props": [
+        "蓝色实验手套",
+        "带盖密闭培养皿",
+        "琼脂平板与青绿色荧光菌落",
+        "细头记号笔"
+      ],
+      "sprite_url": "/pet/costumes/inspect_petri.png",
+      "planned_webm": "inspect_petri.webm",
+      "image_status": "generated_draft_requires_background_normalization",
+      "action_loops": [
+        {
+          "id": "research_loop",
+          "duration_ms": 3600,
+          "timeline": [
+            {
+              "start_ms": 0,
+              "end_ms": 540,
+              "action": "起始姿态与轻呼吸"
+            },
+            {
+              "start_ms": 540,
+              "end_ms": 2520,
+              "action": "Inspect the same closed Petri dish, point the marker at two existing exterior counting dots without adding persistent new marks, blink with a tiny pleased eye-squint, then nod once happily and return to the starting head angle. Keep the colony positions and count constant; no growing colonies or drifting light."
+            },
+            {
+              "start_ms": 2520,
+              "end_ms": 3600,
+              "action": "动作回落，与首帧姿态完全对齐"
+            }
+          ],
+          "tracks": [
+            {
+              "target": "sprite",
+              "duration_ms": 3600,
+              "delay_ms": 0,
+              "easing": "cubic-bezier(0.45,0,0.55,1)",
+              "iterations": "infinite",
+              "direction": "normal",
+              "transform_origin": "50% 80%",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "transform": "translateY(0px) rotate(0deg)"
+                },
+                {
+                  "offset": 0.15,
+                  "transform": "translateY(-1px) rotate(-0.5deg)"
+                },
+                {
+                  "offset": 0.35,
+                  "transform": "translateY(-2px) rotate(0deg)"
+                },
+                {
+                  "offset": 0.5,
+                  "transform": "translateY(1px) rotate(1deg)"
+                },
+                {
+                  "offset": 0.7,
+                  "transform": "translateY(0px) rotate(0deg)"
+                },
+                {
+                  "offset": 0.85,
+                  "transform": "translateY(-1px) rotate(-0.3deg)"
+                },
+                {
+                  "offset": 1,
+                  "transform": "translateY(0px) rotate(0deg)"
+                }
+              ]
+            },
+            {
+              "target": "head",
+              "duration_ms": 3600,
+              "delay_ms": 0,
+              "easing": "cubic-bezier(0.45,0,0.55,1)",
+              "iterations": "infinite",
+              "direction": "normal",
+              "transform_origin": "50% 85%",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "transform": "translateY(0px) rotate(0deg)"
+                },
+                {
+                  "offset": 0.15,
+                  "transform": "translateY(0px) rotate(-2deg)"
+                },
+                {
+                  "offset": 0.35,
+                  "transform": "translateY(1px) rotate(0deg)"
+                },
+                {
+                  "offset": 0.5,
+                  "transform": "translateY(3px) rotate(2deg)"
+                },
+                {
+                  "offset": 0.7,
+                  "transform": "translateY(0px) rotate(0deg)"
+                },
+                {
+                  "offset": 0.85,
+                  "transform": "translateY(1px) rotate(1deg)"
+                },
+                {
+                  "offset": 1,
+                  "transform": "translateY(0px) rotate(0deg)"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "workbench_state_trigger": {
+        "display_state": "celebrate",
+        "context": "review",
+        "match": "display_state AND context; celebrate overrides base state",
+        "priority": 100,
+        "legacy_api_clip": "celebrate",
+        "proposed_api_clip": "inspect_petri",
+        "proposed_url": "/api/pet/webm/inspect_petri",
+        "currently_registered": false
+      },
+      "speech_lines": [
+        "这一颗，也认真数上！",
+        "菌落亮晶晶，结果要复核～",
+        "数完啦，给认真加一分！"
+      ],
+      "image_gen_prompt": "Use case: identity-preserve. Input image 1 is the exact identity and rendering reference, not a loose inspiration. Create ONE full-body desktop-pet sprite of Da Fei Yu, the same chibi blue whale-girl computational biologist. Preserve her exact face shape, huge blue eyes and highlights, curved blue ahoge, whale-fin side ears with sky-blue bows, royal-blue-to-cyan wavy hair silhouette, cyan DNA double-helix hairpin, blue whale tail, short soft anime chibi proportions, dark navy dress and shoes under the continuous seamless white lab coat, and delicate clean anime linework. Do not redesign her or change age, anatomy or palette. Wear blue gloves. Raise a closed transparent Petri dish just beside her face, never obscuring her eyes, with pale agar and several small cute cyan-green fluorescent colonies. Gently narrow her eyes in careful inspection while keeping the original eye design identifiable. Hold a fine-tip marker against the OUTSIDE bottom of the closed dish for counting. Quiet happy smile. Keep colony glow restrained within the dish, without background bloom. Full body centered with the entire ahoge, tail, tools and shoes visible, generous clear margin, consistent grounded baseline, eye-level fixed view. Flat absolutely uniform solid #FF00FF magenta background (RGB 255,0,255), opaque, edge to edge; no gradients, texture, scenery, lettering, caption, watermark, floating icons, ground shadow or pink light spill. No magenta anywhere in the character or props. Opaque crisp character edges suitable for spotless chroma-key extraction. White coat must stay white. One pose only; no contact sheet. Render on a landscape 16:9 canvas, ideally 1280x720, suitable for later 640x360 fitting without stretching.",
+      "i2v_prompt": "Animate the provided inspect_petri.png as the exact same Da Fei Yu character, maintaining her face, big blue eyes, curved blue ahoge, whale-fin ears and sky-blue bows, royal-blue-to-cyan wavy hair, DNA hairpin, whale tail, seamless white lab coat, proportions and every costume prop. Inspect the same closed Petri dish, point the marker at two existing exterior counting dots without adding persistent new marks, blink with a tiny pleased eye-squint, then nod once happily and return to the starting head angle. Keep the colony positions and count constant; no growing colonies or drifting light. Duration 3.6 seconds, seamless periodic loop; 30 fps, 108 frames, fixed 640x360 canvas, full body within x=110..530 y=16..336, grounded baseline y=332. Locked orthographic eye-level camera, no zoom, cuts, pan, text, morphing, added fingers or duplicate tools. First and conceptual final pose and velocity must match; do not append a duplicate last frame. Opaque character with clean fine edges. Final delivery: silent VP9-alpha .webm, yuva420p with real alpha, no backdrop, no ground shadow. If the model only renders RGB, retain flat solid #FF00FF outside the character without any pink spill, export a lossless frame sequence and chroma-key in post before VP9-alpha encoding; do not claim an RGB MP4 has transparency. Isolate subtle glass reflections and retain coat whites. No music or sound.",
+      "image_validation": {
+        "width": 1672,
+        "height": 941,
+        "mode": "RGB",
+        "alpha": false,
+        "exact_uniform_magenta": false,
+        "top_left_rgb": [
+          245,
+          15,
+          243
+        ],
+        "approx_subject_bbox": [
+          508,
+          14,
+          1152,
+          918
+        ],
+        "bbox_method": "foreground = not (R>180 and B>180 and G<110); approximate only",
+        "runtime_ready": false,
+        "required_fixes": [
+          "Normalize background to exact #FF00FF with a protected character matte; remove spill before extracting alpha.",
+          "Register identity against the reference; preserve face proportions and accessories.",
+          "Fit isolated subject to the render_contract safe box and align all grounded feet to y=332."
+        ]
+      }
+    }
+  ],
+  "generation": {
+    "method": "built-in image_gen imagegen",
+    "attempted": 5,
+    "succeeded": 5,
+    "reference": "../biologist-chibi.png",
+    "prompt_location": "sets[].image_gen_prompt",
+    "normalization_performed": false
+  }
+}

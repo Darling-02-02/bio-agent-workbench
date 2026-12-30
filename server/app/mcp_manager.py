@@ -42,7 +42,7 @@ def _write_json(path, data):
 
 def add_external_server(payload):
     sid = str(payload.get('id') or '')
-    if sid in ('bio','bio-tools') or not re.fullmatch(r'[A-Za-z0-9_-]+',sid):
+    if sid in ('bio','bio-tools','bio-struct') or not re.fullmatch(r'[A-Za-z0-9_-]+',sid):
         raise ValueError('Invalid or reserved MCP server id')
     if not isinstance(payload.get('command'),str) or not payload['command'].strip() or '\x00' in payload['command']:
         raise ValueError('command is required')
@@ -56,7 +56,7 @@ def add_external_server(payload):
 
 
 def delete_external_server(server_id):
-    if server_id in ('bio','bio-tools'): raise ValueError('Cannot delete builtin MCP server')
+    if server_id in ('bio','bio-tools','bio-struct'): raise ValueError('Cannot delete builtin MCP server')
     servers=_external_servers(); kept=[s for s in servers if s['id']!=server_id]
     if len(servers)==len(kept): raise KeyError('MCP server not found')
     _write_json(Path(os.environ.get('YCFS_MCP_CONFIG',str(config.DATA_DIR/'mcp-servers.json'))),kept)
@@ -67,12 +67,12 @@ def get_bio_tools_config():
     try: data=json.loads(path.read_text(encoding='utf-8'))
     except (OSError,ValueError): data={}
     if not isinstance(data,dict): data={}
-    return {'tbtools_jar':data.get('tbtools_jar',''), 'java_path':data.get('java_path',''), 'extra_bio_dirs':data.get('extra_bio_dirs',[])}
+    return {'tbtools_jar':data.get('tbtools_jar',''), 'java_path':data.get('java_path',''), 'pymol_path':data.get('pymol_path',''), 'vina_path':data.get('vina_path',''), 'extra_bio_dirs':data.get('extra_bio_dirs',[])}
 
 
 def save_bio_tools_config(payload):
-    data={**get_bio_tools_config(),**{k:payload[k] for k in ('tbtools_jar','java_path','extra_bio_dirs') if k in payload}}
-    for key in ('tbtools_jar','java_path'):
+    data={**get_bio_tools_config(),**{k:payload[k] for k in ('tbtools_jar','java_path','pymol_path','vina_path','extra_bio_dirs') if k in payload}}
+    for key in ('tbtools_jar','java_path','pymol_path','vina_path'):
         if not isinstance(data[key],str) or '\x00' in data[key] or data[key].startswith('-'): raise ValueError('Invalid '+key)
         if data[key]: data[key]=str(Path(data[key]).expanduser().resolve())
     if not isinstance(data['extra_bio_dirs'],list) or not all(isinstance(p,str) and '\x00' not in p for p in data['extra_bio_dirs']): raise ValueError('extra_bio_dirs must be a list of paths')
@@ -82,7 +82,7 @@ def save_bio_tools_config(payload):
 
 def client_configs():
     servers={}
-    for sid in ('bio','bio-tools'):
+    for sid in ('bio','bio-tools','bio-struct'):
         command,env=_builtin_command(sid)
         servers[sid]={'command':command[0],'args':command[1:],'env':{**env,'YCFS_DATA_DIR':str(config.DATA_DIR)}}
     claude=json.dumps({'mcpServers':servers},ensure_ascii=False,indent=2)
@@ -122,7 +122,7 @@ def _external_servers() -> list[dict]:
         if not isinstance(item, dict) or not item.get("id") or not item.get("command"):
             continue
         sid = str(item["id"]).strip()
-        if sid in (BUILTIN_ID, "bio-tools"):
+        if sid in (BUILTIN_ID, "bio-tools", "bio-struct"):
             continue
         args = item.get("args") or []
         out.append(
@@ -151,14 +151,15 @@ def all_servers() -> list[dict]:
             "env": {},
         },
         {"id":"bio-tools", "name":"生信软件 · TBtools & BioCLI", "description":"TBtools and offline bioinformatics", "builtin":True,"command":"","args":[],"env":{}},
+        {"id":"bio-struct", "name":"结构生物 · PyMOL & 分子分析", "description":"PyMOL / ChimeraX / PDB 3D 接触与对接盒 / 蛋白理化 / 引物 / VCF / MSA / 离线富集", "builtin":True,"command":"","args":[],"env":{}},
         *_external_servers(),
     ]
 
 
 def _builtin_command(server_id="bio") -> tuple[list[str], dict]:
     if getattr(sys, "frozen", False):
-        return [sys.executable, "--mcp-tools" if server_id == "bio-tools" else "--mcp-bio"], {}
-    script = Path(__file__).resolve().parent / ("bio_tools_mcp.py" if server_id == "bio-tools" else "bio_mcp.py")
+        return [sys.executable, {"bio":"--mcp-bio", "bio-tools":"--mcp-tools", "bio-struct":"--mcp-struct"}[server_id]], {}
+    script = Path(__file__).resolve().parent / {"bio":"bio_mcp.py", "bio-tools":"bio_tools_mcp.py", "bio-struct":"bio_struct_mcp.py"}[server_id]
     env = {"PYTHONPATH": str(Path(__file__).resolve().parent.parent)}
     return [sys.executable, str(script)], env
 
@@ -253,7 +254,7 @@ class McpSession:
                 return msg.get("result")
 
     async def call_tool(self, name: str, arguments: dict) -> dict:
-        result = await self.request("tools/call", {"name": name, "arguments": arguments}, timeout=60)
+        result = await self.request("tools/call", {"name": name, "arguments": arguments}, timeout=130 if self.id == "bio-struct" and name == "pymol_run" else 60)
         content = (result or {}).get("content") or []
         texts = [c.get("text", "") for c in content if isinstance(c, dict) and c.get("type") == "text"]
         text = "\n".join(texts)

@@ -20,12 +20,12 @@ UPLOADS_DIR = DATA_DIR / "uploads"
 MAGPIE_BASE_URL = os.environ.get("MAGPIE_BASE_URL", "http://127.0.0.1:3425/v1").rstrip("/")
 MAGPIE_API_KEY = os.environ.get("MAGPIE_GATEWAY_KEY", "magpie")
 MAGPIE_MODEL = os.environ.get("MAGPIE_MODEL", "group/smart-split")
-PUBMED_EMAIL = os.environ.get("PUBMED_EMAIL", "ycfs-replica@example.com")
-PUBMED_TOOL = os.environ.get("PUBMED_TOOL", "ycfs-replica")
+PUBMED_EMAIL = os.environ.get("PUBMED_EMAIL", "contact@bio-agent-workbench.local")
+PUBMED_TOOL = os.environ.get("PUBMED_TOOL", "bio-agent-workbench")
 ADMIN_EMAIL = os.environ.get("YCFS_ADMIN_EMAIL", "").strip().lower()
 
 APP_NAME = "灵敏度加满的工作台"
-APP_VERSION = "0.2.0"
+APP_VERSION = "0.4.0-dev"
 
 DEFAULT_MODELS = [
     {"id": "group/smart-split", "label": "group/smart-split · Magpie 路由组", "owned_by": "magpie"},

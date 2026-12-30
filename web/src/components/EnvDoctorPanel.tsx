@@ -130,7 +130,7 @@ export default function EnvDoctorPanel({
     } catch (e: any) {
       if (e instanceof ApiError && e.status === 403) {
         setGateBlocked(true);
-        notify("一键安装需要开启本机执行门控（YCFS_ENABLE_LOCAL_EXECUTION=1）", "warn");
+        notify("本机执行未启用，请在本机启动服务并以回环地址访问", "warn");
       } else {
         notify("安装失败：" + (e?.message || String(e)), "bad");
       }

@@ -1,28 +1,38 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, del, post } from "../api";
+import { api, del, post, put } from "../api";
 import type { Session, Skill, SkillsBundle, ToastItem } from "../types";
+import DistillSkillModal from "./DistillSkillModal";
 
 type Props = {
   data: SkillsBundle;
   session: Session | null;
+  sessions: Session[];
   onRefresh: () => Promise<void>;
   onToggleSkill: (skillId: string) => void;
   notify: (text: string, type?: ToastItem["type"]) => void;
 };
 
-export default function SkillsView({ data, session, onRefresh, onToggleSkill, notify }: Props) {
+export default function SkillsView({ data, session, sessions, onRefresh, onToggleSkill, notify }: Props) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
+  const [onlyMine, setOnlyMine] = useState(false);
   const [activeId, setActiveId] = useState<string>(data.skills[0]?.id || "");
   const [detail, setDetail] = useState<Skill | null>(null);
   const [showCreate, setShowCreate] = useState(false);
+  const [distillOpen, setDistillOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [editForm, setEditForm] = useState({ name: "", category: "通用科研工具", description: "", tags: "", body: "" });
   const [limit, setLimit] = useState(120);
   const [form, setForm] = useState({ name: "", category: "通用科研工具", author: "", description: "", tags: "", body: "" });
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setLimit(120);
-  }, [query, category]);
+  }, [query, category, onlyMine]);
+
+  useEffect(() => {
+    setEditing(false);
+  }, [activeId]);
 
   useEffect(() => {
     if (!activeId && data.skills[0]) setActiveId(data.skills[0].id);
@@ -47,14 +57,59 @@ export default function SkillsView({ data, session, onRefresh, onToggleSkill, no
     };
   }, [activeId, notify]);
 
+  const myCount = useMemo(() => data.skills.filter((s) => !s.builtin).length, [data.skills]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return data.skills.filter((s) => {
+      if (onlyMine && s.builtin) return false;
       if (category && s.category !== category) return false;
       if (!q) return true;
       return (s.name + " " + s.description + " " + s.tags.join(" ") + " " + s.category).toLowerCase().includes(q);
     });
-  }, [data.skills, query, category]);
+  }, [data.skills, query, category, onlyMine]);
+
+  function startEdit() {
+    if (!detail || detail.builtin) return;
+    setEditForm({
+      name: detail.name,
+      category: detail.category || "通用科研工具",
+      description: detail.description || "",
+      tags: (detail.tags || []).join(", "),
+      body: detail.body || "",
+    });
+    setEditing(true);
+  }
+
+  async function saveEdit() {
+    if (!detail) return;
+    if (!editForm.name.trim() || !editForm.body.trim()) {
+      notify("技能名和正文不能为空", "warn");
+      return;
+    }
+    try {
+      const r = await put<{ skill: Skill }>(`/api/skills/${detail.id}`, editForm);
+      setDetail(r.skill);
+      setEditing(false);
+      notify("技能已更新", "ok");
+      await onRefresh();
+    } catch (e: any) {
+      notify("更新失败：" + (e?.message || String(e)), "bad");
+    }
+  }
+
+  function exportSkill(s: Skill) {
+    const slug = (s.name || "skill").replace(/[^A-Za-z0-9_\-\u4e00-\u9fff]+/g, "-").replace(/^-|-$/g, "");
+    const md = `---\nname: ${s.name}\ncategory: ${s.category}\ndescription: ${s.description}\ntags: [${s.tags.join(", ")}]\n---\n\n${s.body || ""}`;
+    const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${slug || "SKILL"}.md`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    notify("已导出 " + (slug || "SKILL") + ".md", "ok");
+  }
 
   async function createSkill() {
     if (!form.name.trim() || !form.body.trim()) {
@@ -121,7 +176,10 @@ export default function SkillsView({ data, session, onRefresh, onToggleSkill, no
           </p>
         </div>
         <div className="head-actions">
-          <button className="btn" onClick={() => fileRef.current?.click()}>上传技能包</button>
+          <button type="button" className="btn primary" onClick={() => setDistillOpen(true)} disabled={sessions.length === 0}>
+            ✨ 从对话蒸馏
+          </button>
+          <button type="button" className="btn" onClick={() => fileRef.current?.click()}>上传技能包</button>
           <input
             ref={fileRef}
             type="file"
@@ -133,12 +191,8 @@ export default function SkillsView({ data, session, onRefresh, onToggleSkill, no
               e.target.value = "";
             }}
           />
-          <button className="btn primary" onClick={() => setShowCreate((v) => !v)}>{showCreate ? "收起表单" : "新建技能"}</button>
+          <button type="button" className="btn" onClick={() => setShowCreate((v) => !v)}>{showCreate ? "收起表单" : "＋ 新建技能"}</button>
         </div>
-      </div>
-
-      <div className="banner">
-        软件内置完整生信技能库（{data.total} 条）：基因组与变异、单细胞与空间、转录组与表达、蛋白结构、药物发现、临床医学、文献写作等。全部技能可直接挂载，不分免费/收费；内置技能只读，可「另存为我的」再改。
       </div>
 
       {showCreate && (
@@ -174,9 +228,10 @@ export default function SkillsView({ data, session, onRefresh, onToggleSkill, no
             </select>
           </div>
           <div className="cat-chips">
-            <button className={"chip-btn" + (!category ? " on" : "")} onClick={() => setCategory("")}>全部</button>
+            <button type="button" className={"chip-btn" + (!category && !onlyMine ? " on" : "")} onClick={() => { setCategory(""); setOnlyMine(false); }}>全部</button>
+            <button type="button" className={"chip-btn" + (onlyMine ? " on" : "")} onClick={() => setOnlyMine((v) => !v)}>⭐ 我的技能 · {myCount}</button>
             {data.categories.map((c) => (
-              <button key={c.name} className={"chip-btn" + (category === c.name ? " on" : "")} onClick={() => setCategory(c.name)}>
+              <button type="button" key={c.name} className={"chip-btn" + (category === c.name ? " on" : "")} onClick={() => setCategory(c.name)}>
                 {c.name} · {c.count}
               </button>
             ))}
@@ -194,7 +249,7 @@ export default function SkillsView({ data, session, onRefresh, onToggleSkill, no
                 <div className="skill-main">
                   <div className="skill-name">
                     {s.name}
-                    <span className="chip">{s.builtin ? "内置" : "社区"}</span>
+                    <span className={"chip" + (s.builtin ? "" : " ok")}>{s.builtin ? "内置" : "我的"}</span>
                     <span className="chip">{s.category}</span>
 
                   </div>
@@ -229,22 +284,65 @@ export default function SkillsView({ data, session, onRefresh, onToggleSkill, no
                   </div>
                 </div>
                 <div className="row wrap">
-                  <button className="btn primary sm" onClick={() => onToggleSkill(detail.id)}>
+                  <button type="button" className="btn primary sm" onClick={() => onToggleSkill(detail.id)}>
                     {selected.has(detail.id) ? "已挂载 ✓" : "挂载到当前会话"}
                   </button>
-                  <button className="btn sm" onClick={() => forkSkill(detail.id)}>另存为我的</button>
-                  {!detail.builtin && <button className="btn danger sm" onClick={() => deleteSkill(detail.id)}>删除</button>}
+                  {!detail.builtin && !editing && <button type="button" className="btn sm" onClick={startEdit}>编辑</button>}
+                  <button type="button" className="btn sm" onClick={() => exportSkill(detail)}>⬇ 导出 .md</button>
+                  <button type="button" className="btn sm" onClick={() => forkSkill(detail.id)}>另存为我的</button>
+                  {!detail.builtin && <button type="button" className="btn danger sm" onClick={() => deleteSkill(detail.id)}>删除</button>}
                 </div>
               </div>
-              <p className="muted">{detail.description}</p>
-              <div className="skill-body">
-                <pre>{detail.body || "（无正文）"}</pre>
-              </div>
-              <div className="small muted">标签：{detail.tags.length ? detail.tags.join(" · ") : "无"}</div>
+              {editing ? (
+                <div style={{ marginTop: 10 }}>
+                  <div className="form-grid">
+                    <label>技能名<input value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} /></label>
+                    <label>分类
+                      <select value={editForm.category} onChange={(e) => setEditForm({ ...editForm, category: e.target.value })}>
+                        {(data.categories.length ? data.categories.map((c) => c.name) : ["通用科研工具"]).map((c) => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                    </label>
+                    <label>标签<input value={editForm.tags} onChange={(e) => setEditForm({ ...editForm, tags: e.target.value })} /></label>
+                    <label>简介<input value={editForm.description} onChange={(e) => setEditForm({ ...editForm, description: e.target.value })} /></label>
+                  </div>
+                  <label>正文（SKILL.md）
+                    <textarea rows={12} style={{ fontFamily: "var(--mono)", fontSize: 12.5 }} value={editForm.body} onChange={(e) => setEditForm({ ...editForm, body: e.target.value })} />
+                  </label>
+                  <div className="row wrap">
+                    <button type="button" className="btn primary sm" onClick={saveEdit}>保存修改</button>
+                    <button type="button" className="btn sm" onClick={() => setEditing(false)}>取消</button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <p className="muted">{detail.description}</p>
+                  <div className="skill-body">
+                    <pre>{detail.body || "（无正文）"}</pre>
+                  </div>
+                  <div className="small muted">标签：{detail.tags.length ? detail.tags.join(" · ") : "无"}</div>
+                </>
+              )}
             </>
           )}
         </div>
       </div>
+
+      <DistillSkillModal
+        open={distillOpen}
+        sessions={sessions}
+        defaultSessionId={session?.id || sessions[0]?.id || ""}
+        categories={data.categories.map((c) => c.name)}
+        onClose={() => setDistillOpen(false)}
+        notify={notify}
+        onSaved={async (skill, mount) => {
+          await onRefresh();
+          setOnlyMine(true);
+          setActiveId(skill.id);
+          if (mount && session) {
+            onToggleSkill(skill.id);
+          }
+        }}
+      />
     </div>
   );
 }

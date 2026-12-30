@@ -1,7 +1,9 @@
 import KnowledgeBase from "./KnowledgeBase";
+import RefScannerPanel from "./RefScannerPanel";
+import DailyDigestPanel from "./DailyDigestPanel";
 import { useEffect, useState } from "react";
 import { api, del, post } from "../api";
-import type { LitProject, LitReport, ToastItem } from "../types";
+import type { DigestPaper, LitProject, LitReport, ToastItem } from "../types";
 
 type Props = {
   notify: (text: string, type?: ToastItem["type"]) => void;
@@ -19,7 +21,30 @@ export default function LiteratureView({ notify, onSendToChat }: Props) {
   const [count, setCount] = useState(5);
   const [years, setYears] = useState("2023-2026");
   const [loading, setLoading] = useState(false);
-  const [pane, setPane] = useState<"literature" | "knowledge">("literature");
+  const [pane, setPane] = useState<"literature" | "digest" | "scanner" | "knowledge">("literature");
+  const [scanTrigger, setScanTrigger] = useState(0);
+  const [scannerReports, setScannerReports] = useState<LitReport[] | null>(null);
+
+  function scanDigestPaper(p: DigestPaper) {
+    const lit: LitReport = {
+      id: "digest-" + (p.pmid || p.doi || p.title),
+      project_id: "digest",
+      pmid: p.pmid || "",
+      title: p.title || "",
+      authors: p.authors || "",
+      journal: p.journal || "",
+      year: p.year || "",
+      abstract: p.abstract || "",
+      summary: p.summary || "",
+      methods: p.methods || "",
+      findings: [],
+      boundary: "",
+      url: p.url || (p.doi ? `https://doi.org/${p.doi}` : ""),
+    };
+    setScannerReports([lit]);
+    setPane("scanner");
+    setScanTrigger((n) => n + 1);
+  }
 
   async function importRag(body: {report_id?: string; project_id?: string}) {
     try {const r = await post<{imported_count:number}>("/api/rag/import-pubmed",body); notify(`已入库 ${r.imported_count} 篇文献`,"ok");} catch(e:any) {notify(e.message,"bad");}
@@ -137,16 +162,30 @@ export default function LiteratureView({ notify, onSendToChat }: Props) {
     <div className="page literature-page">
       <div className="page-head">
         <div>
-          <h2>RAG 库速递</h2>
-          <p className="muted">文献检索与知识库检索增强：文献走真实 NCBI E-utilities，知识库使用本地 BM25 索引。</p>
+          <h2>参考文献速递</h2>
         </div>
         {pane === "literature" && <button className="btn" onClick={loadProjects}>刷新项目</button>}
       </div>
 
       <div className="cat-chips" style={{ marginBottom: 10 }}>
-        <button className={"chip-btn" + (pane === "literature" ? " on" : "")} onClick={() => setPane("literature")}>文献</button>
-        <button className={"chip-btn" + (pane === "knowledge" ? " on" : "")} onClick={() => setPane("knowledge")}>知识库</button>
+        <button type="button" className={"chip-btn" + (pane === "literature" ? " on" : "")} onClick={() => setPane("literature")}>文献检索</button>
+        <button type="button" className={"chip-btn" + (pane === "digest" ? " on" : "")} onClick={() => setPane("digest")}>📰 每日 Top 速递</button>
+        <button type="button" className={"chip-btn" + (pane === "scanner" ? " on" : "")} onClick={() => setPane("scanner")}>💣 参考文献扫雷</button>
+        <button type="button" className={"chip-btn" + (pane === "knowledge" ? " on" : "")} onClick={() => setPane("knowledge")}>本地知识库（RAG）</button>
       </div>
+
+      {pane === "digest" && (
+        <DailyDigestPanel notify={notify} onSendToChat={onSendToChat} onScanPaper={scanDigestPaper} />
+      )}
+
+      {pane === "scanner" && (
+        <RefScannerPanel
+          notify={notify}
+          onSendToChat={onSendToChat}
+          reportsToScan={scannerReports || reports}
+          autoScanTrigger={scanTrigger}
+        />
+      )}
 
       {pane === "knowledge" && <KnowledgeBase notify={notify} onSendToChat={onSendToChat} />}
 
@@ -172,7 +211,6 @@ export default function LiteratureView({ notify, onSendToChat }: Props) {
               </label>
             </div>
             <button className="btn primary" onClick={search} disabled={loading}>{loading ? "检索 PubMed 中…" : "启动检索"}</button>
-            <p className="small muted">说明：检索受 NCBI 速率限制；默认最多 20 篇，摘要级报告不能替代全文精读。</p>
           </div>
 
           <div className="card">
@@ -198,7 +236,7 @@ export default function LiteratureView({ notify, onSendToChat }: Props) {
 
         <div className="lit-right">
           <div className="card report-card">
-            {!report && <div className="empty">在左侧启动检索后，这里会显示 PubMed 报告。</div>}
+            {!report && <div className="empty">暂无报告。</div>}
             {report && (
               <>
                 <div className="report-head">
@@ -208,6 +246,17 @@ export default function LiteratureView({ notify, onSendToChat }: Props) {
                     <div className="muted small">{report.journal} · {report.year} · PMID {report.pmid}</div>
                   </div>
                   <div className="row wrap">
+                    <button
+                      type="button"
+                      className="btn sm"
+                      onClick={() => {
+                        setScannerReports(null);
+                        setPane("scanner");
+                        setScanTrigger((n) => n + 1);
+                      }}
+                    >
+                      💣 扫雷当前项目 ({reports.length})
+                    </button>
                     <button className="btn sm" onClick={()=>importRag({report_id:report.id})}>📚 加入 RAG 知识库</button>
                     <button className="btn sm primary" onClick={downloadMarkdown}>下载 Markdown</button>
                     <button className="btn sm" onClick={() => onSendToChat(`请基于这篇 PubMed 文献继续分析：${report.title}（PMID ${report.pmid}）。\n摘要：${report.abstract.slice(0, 1800)}`)}>转入分析会话</button>

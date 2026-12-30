@@ -50,11 +50,11 @@ class AgentDiscovery(unittest.TestCase):
             self.assertEqual(again.count("id: ycfs-bio-mcp"), 1)
             self.assertEqual(again.count("id: ycfs-bio-tools-mcp"), 1)
 
-    def test_claude_has_both_servers(self):
+    def test_claude_has_three_builtin_servers(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(config,'DATA_DIR',Path(tmp)):
             path=agents._ensure_claude_mcp_config()
             servers=json.loads(path.read_text(encoding='utf-8'))['mcpServers']
-            self.assertEqual(set(servers),{'bio','bio-tools'})
+            self.assertEqual(set(servers),{'bio','bio-tools','bio-struct'})
             self.assertIn('bio_tools_mcp.py',servers['bio-tools']['args'][0])
 
 

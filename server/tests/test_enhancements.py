@@ -59,12 +59,13 @@ class EnhancementsTests(BackendCase):
         self.assertEqual(preview['pages'], 1)
         self.assertIn('TP53', preview['content'])
 
-    async def test_chat_history_skills_attachments_rag_and_api(self):
+    async def test_chat_history_skills_attachments_rag_and_cli(self):
         skills = [{'name': str(i), 'body': 'x' * 10000} for i in range(8)]
         parts = enhancements.skill_prompt_parts(skills)
         self.assertLessEqual(len('\n\n'.join(parts)), 24000)
-        self.assertIn(enhancements.TRUNCATION, parts[0])
-        self.assertLessEqual(len(parts[0].split('\n', 1)[1]), 6000)
+        self.assertEqual(parts[0], enhancements.SKILL_SOP_HEADER)
+        self.assertIn(enhancements.TRUNCATION, parts[1])
+        self.assertLessEqual(len(parts[1].split('\n', 1)[1]), 6000)
         history = [{'role': 'user', 'content': 'first goal'}, {'role': 'assistant', 'content': 'first finding'}, {'role': 'user', 'content': 'continue'}]
         prompt = enhancements.cli_chat_prompt('system', history)
         self.assertIn('first goal', prompt)
@@ -75,21 +76,18 @@ class EnhancementsTests(BackendCase):
         for message in history[:-1]:
             self.conn.execute('INSERT INTO messages(session_id,role,content,created_at) VALUES(?,?,?,?)', (self.sid, message['role'], message['content'], db.now()))
         self.conn.commit()
-        provider = (await self.client.post('/api/providers', json={'name': 'Test', 'base_url': 'http://localhost:11434/v1', 'model': 'qwen', 'api_key': ''})).json()['provider']
         received = []
-        async def fake(messages, base_url, api_key, model, temperature=.7):
-            received.extend(messages)
+        async def fake(agent, prompt, ws):
+            received.append(prompt)
             yield {'type': 'thinking', 'data': 'provider reasoning'}
             yield {'type': 'content', 'data': 'TP53 conclusion'}
-        with patch.object(llm, 'stream_chat_custom', fake):
-            result = await self.client.post('/api/chat', json={'session_id': self.sid, 'message': 'TP53 continue', 'model': 'api:' + provider['id'], 'attachments': ['notes.md'], 'use_rag': True})
+        with patch.object(main.agents, 'stream_agent', fake):
+            result = await self.client.post('/api/chat', json={'session_id': self.sid, 'message': 'TP53 continue', 'model': 'dsh', 'attachments': ['notes.md'], 'use_rag': True})
             self.assertEqual(result.status_code, 200, result.text)
             run = result.json()['run_id']
             await main.RUN_TASKS[run]
-        self.assertEqual([m['content'] for m in received[1:]], ['first goal', 'first finding', 'TP53 continue'])
-        self.assertIn('attachment marker', received[0]['content'])
-        self.assertIn('RAG marker', received[0]['content'])
-        self.assertIn('知识库命中片段', received[0]['content'])
+        for text in ('first goal', 'first finding', 'TP53 continue', 'attachment marker', 'RAG marker'):
+            self.assertIn(text, received[0])
         self.assertTrue({'thinking', 'content'}.issubset({e['type'] for e in main.RUNS[run]['events']}))
         row = self.conn.execute('SELECT * FROM messages WHERE id=?', (result.json()['assistant_message_id'],)).fetchone()
         self.assertEqual(row['content'], 'TP53 conclusion')
@@ -104,25 +102,37 @@ class EnhancementsTests(BackendCase):
             await main.RUN_TASKS[result['run_id']]
         self.assertIn('first finding', prompts[0])
 
-    async def test_provider_crud_models_and_startup(self):
-        result = await self.client.post('/api/providers', json={'name': 'DeepSeek', 'base_url': 'https://api.deepseek.com/v1', 'model': 'deepseek-chat', 'api_key': 'sk-secret-abcd'})
-        provider = result.json()['provider']
-        pid = provider['id']
-        self.assertNotIn('api_key', provider)
-        self.assertNotIn('secret', result.text)
-        self.assertEqual(provider['api_key_masked'], 'sk-****abcd')
-        update = await self.client.post('/api/providers', json={'id': pid, 'name': 'Updated'})
-        self.assertEqual(update.status_code, 200)
-        self.assertEqual(self.conn.execute('SELECT api_key FROM api_providers WHERE id=?', (pid,)).fetchone()[0], 'sk-secret-abcd')
-        models = (await self.client.get('/api/models')).json()['models']
-        self.assertIn('api:' + pid, [m['id'] for m in models])
-        self.assertNotIn('api_key"', (await self.client.get('/api/providers')).text)
+    async def test_local_agent_only_policy(self):
+        previous_runs = set(main.RUN_TASKS)
+        pid = 'legacy'
+        self.conn.execute('INSERT INTO api_providers(id,user_id,name,base_url,api_key,model,created_at) VALUES(?,?,?,?,?,?,?)', (pid, self.uid, 'Legacy', 'http://localhost/v1', 'secret', 'qwen', db.now()))
+        self.conn.commit()
+        for method, url in [('get', '/api/providers'), ('post', '/api/providers'), ('delete', '/api/providers/legacy'), ('post', '/api/providers/legacy/test')]:
+            response = await getattr(self.client, method)(url)
+            self.assertEqual(response.status_code, 410)
+            self.assertEqual(response.json()['detail'], llm.LOCAL_AGENT_ONLY_MESSAGE)
+        models = (await self.client.get('/api/models')).json()
+        self.assertTrue(all(m['id'] in main.agents.agent_ids() for m in models['models']))
+        self.assertFalse(models['default'].startswith('api:'))
+        for url, payload in [('/api/chat', {'session_id': self.sid, 'message': 'hello', 'model': 'api:legacy'}), ('/api/orchestrate', {'goal': 'hello', 'agents': ['dsh', 'api:legacy']}), ('/api/sessions', {'model': 'api:legacy'}), (f'/api/sessions/{self.sid}/distill-skill', {'mode': 'ai', 'model': 'api:legacy'})]:
+            response = await self.client.post(url, json=payload)
+            self.assertEqual(response.status_code, 400, response.text)
+            self.assertEqual(response.json()['detail'], llm.LOCAL_AGENT_ONLY_MESSAGE)
+        self.assertEqual(set(main.RUN_TASKS), previous_runs)
+        for payload in ({'model': 'api:legacy'}, {'sub_agents': [{'name': 'API', 'agent_id': 'api:legacy'}]}):
+            response = await self.client.patch(f'/api/sessions/{self.sid}', json=payload)
+            self.assertEqual(response.status_code, 400)
+            self.assertEqual(response.json()['detail'], llm.LOCAL_AGENT_ONLY_MESSAGE)
+        response = await self.client.post('/api/plot/auto-reproduce', json={'agent_id': 'api:legacy'})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()['detail'], llm.LOCAL_AGENT_ONLY_MESSAGE)
+        self.assertEqual(main._parse_session_directives('[[SPAWN:{"agent":"api:legacy","task":"hello"}]]', set(main.agents.agent_ids())), [])
         self.conn.execute('UPDATE sessions SET model=? WHERE id=?', ('api:' + pid, self.sid))
         self.conn.commit()
+        response = await self.client.post('/api/chat', json={'session_id': self.sid, 'message': 'legacy'})
+        self.assertEqual(response.status_code, 400)
         await main._startup()
-        self.assertEqual(self.conn.execute('SELECT model FROM sessions WHERE id=?', (self.sid,)).fetchone()[0], 'api:' + pid)
-        self.assertEqual((await self.client.post('/api/providers', json={'name': 'Bad', 'base_url': 'file:///etc', 'model': 'bad'})).status_code, 400)
-        self.assertEqual((await self.client.delete('/api/providers/' + pid)).status_code, 200)
+        self.assertEqual(self.conn.execute('SELECT model FROM sessions WHERE id=?', (self.sid,)).fetchone()[0], 'dsh')
 
     async def test_smart_recommendations(self):
         for query, expected in [('单细胞聚类', 'scanpy'), ('RNA-seq 差异表达', 'deseq2'), ('single-cell clustering', 'scanpy')]:
@@ -131,19 +141,12 @@ class EnhancementsTests(BackendCase):
             self.assertIn(expected, json.dumps(result.json()).lower())
             self.assertGreater(result.json()['skills'][0]['score'], 0)
 
-    async def test_custom_sse_parser_without_key(self):
-        requests = []
-        def respond(request):
-            requests.append(request)
-            return httpx.Response(200, text='data: {"choices":[{"delta":{"reasoning_content":"think"}}]}\n\ndata: {"choices":[{"delta":{"content":"answer"}}]}\n\ndata: [DONE]\n')
-        original = httpx.AsyncClient
-        def client(**kwargs):
-            return original(transport=httpx.MockTransport(respond), **kwargs)
-        with patch.object(llm.httpx, 'AsyncClient', client):
-            events = [e async for e in llm.stream_chat_custom([{'role': 'user', 'content': 'hello'}], 'http://localhost/v1/', '', 'qwen')]
-        self.assertEqual([e['type'] for e in events], ['thinking', 'content'])
-        self.assertNotIn('authorization', requests[0].headers)
-        self.assertEqual(requests[0].url.path, '/v1/chat/completions')
+    async def test_direct_provider_stream_disabled(self):
+        with self.assertRaisesRegex(llm.LLMError, llm.LOCAL_AGENT_ONLY_MESSAGE):
+            _ = [e async for e in llm.stream_chat_custom([], 'http://localhost/v1', '', 'qwen')]
+        with self.assertRaisesRegex(llm.LLMError, llm.LOCAL_AGENT_ONLY_MESSAGE):
+            _ = [e async for e in llm.stream_chat([], 'qwen')]
+        self.assertEqual(await llm.list_models(), [])
 
     async def test_user_ownership_custom_workspace_and_context_limits(self):
         custom = self.root / 'custom'
@@ -159,8 +162,8 @@ class EnhancementsTests(BackendCase):
         for endpoint in ('/api/files/preview', '/api/files/raw'):
             self.assertEqual((await self.client.get(endpoint, params={'session_id': 'private-session', 'path': 'custom.txt'})).status_code, 404)
         self.assertEqual((await self.client.post('/api/sessions/private-session/report', json={})).status_code, 404)
-        self.assertEqual((await self.client.post('/api/providers', json={'id': 'private-provider', 'name': 'overwrite'})).status_code, 404)
-        self.assertEqual((await self.client.delete('/api/providers/private-provider')).status_code, 404)
+        self.assertEqual((await self.client.post('/api/providers', json={'id': 'private-provider', 'name': 'overwrite'})).status_code, 410)
+        self.assertEqual((await self.client.delete('/api/providers/private-provider')).status_code, 410)
         self.assertNotIn('private-key', (await self.client.get('/api/providers')).text)
         self.assertNotIn('private-provider', (await self.client.get('/api/models')).text)
         history = [{'role': 'user', 'content': f'old-{i}-' + 'x' * 4000} for i in range(15)] + [{'role': 'user', 'content': 'current'}]

@@ -33,6 +33,17 @@ def _now() -> str:
 
 def sync(conn) -> dict:
     """Clean legacy local imports/seeds and mirror the bundled library."""
+    from .geng_audit import GENG_DIR
+    skill_path = GENG_DIR / 'SKILL.md'
+    if skill_path.is_file():
+        conn.execute("""INSERT INTO skills(id,name,category,author,builtin,price,tags,description,body,created_at)
+            VALUES(?,?,?,?,1,0,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+            name=excluded.name,category=excluded.category,author=excluded.author,tags=excluded.tags,
+            description=excluded.description,body=excluded.body,builtin=1,price=0""",
+            ('skill-geng-skills', 'geng-skills', '文献检索与学术写作', 'HoneyMeta (MIT)',
+             json.dumps(['科研诚信', '打假自检', '参考文献扫雷', 'geng-skills', '图像查重', 'p值重算'], ensure_ascii=False),
+             '论文投稿前科研诚信深度自检（耿同学打假）：检查 PDF/Word/LaTeX 数据取证、p 值重算、参考文献核查与图像近重复检测。',
+             skill_path.read_text(encoding='utf-8'), _now()))
     conn.execute("DELETE FROM skills WHERE id LIKE 'host-%'")
     for s in SEED_SKILLS:
         conn.execute("DELETE FROM skills WHERE id=?", ("skill-" + s["name"],))

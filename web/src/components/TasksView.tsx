@@ -66,7 +66,6 @@ export default function TasksView({ notify }: { notify: (text: string, type?: To
       <div className="page-head">
         <div>
           <h2>执行历史</h2>
-          <p className="muted">代码者运行、文献任务与示例任务都会进入这里；每 5 秒刷新一次（真实后端）。</p>
         </div>
         <button className="btn" onClick={load}>刷新</button>
       </div>
@@ -109,7 +108,6 @@ export default function TasksView({ notify }: { notify: (text: string, type?: To
                 <button className="btn danger sm" onClick={() => stopTask(detail.id)} disabled={detail.status !== "运行中"}>停止任务</button>
                 <button className="btn sm" onClick={() => removeTask(detail.id)}>删除</button>
               </div>
-              <p className="small muted">停止会终止当前服务启动的直接子进程。状态为「已停止」表示该进程已退出。</p>
             </>
           )}
         </div>

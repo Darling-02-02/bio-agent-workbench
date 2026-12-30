@@ -1,4 +1,8 @@
 import MarkdownView from "./MarkdownView";
+import DistillSkillModal from "./DistillSkillModal";
+import ExportReportModal from "./ExportReportModal";
+import WorkspaceDrawer from "./WorkspaceDrawer";
+import { buildRefPlotCodePrompt } from "./bioTemplates";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, post } from "../api";
 import type { ComputeInfo, Message, ModelInfo, Session, Skill, ToastItem, User } from "../types";
@@ -16,12 +20,15 @@ type Props = {
   onUpdateSession: (id: string, body: Partial<Session>) => Promise<Session | null>;
   onToggleSkill: (skillId: string) => void;
   onRefreshSessions: () => Promise<Session[]>;
+  onRefreshSkills?: () => Promise<void>;
+  skillCategories?: string[];
   onRefreshUser: () => Promise<void>;
   notify: (text: string, type?: ToastItem["type"]) => void;
   onOpenWorkspace: () => void;
   onSendToCoder: (code: string, language: string) => void;
   onNavigate: (view: string) => void;
   pendingPrompt: string;
+  pendingAttachments?: string[];
   onConsumePendingPrompt: () => void;
 };
 
@@ -44,7 +51,12 @@ export default function ChatView(props: Props) {
   const [report, setReport] = useState<{markdown: string; path: string | null} | null>(null);
   const [reportBusy, setReportBusy] = useState(false);
   const [recommendBusy, setRecommendBusy] = useState(false);
+  const [distillOpen, setDistillOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(() => (typeof window !== "undefined" ? window.innerWidth >= 1060 : true));
+  const [drawerTick, setDrawerTick] = useState(0);
   const uploadRef = useRef<HTMLInputElement>(null);
+  const refImgUploadRef = useRef<HTMLInputElement>(null);
   useEffect(() => { setAttachments([]); setFiles([]); setFileOpen(false); setReport(null); setRecommendations([]); }, [session?.id, session?.effective_work_dir]);
   async function loadFiles() {
     if (!session) return;
@@ -54,8 +66,29 @@ export default function ChatView(props: Props) {
   function toggleAttachment(path: string) { setAttachments(a => a.includes(path) ? a.filter(p => p !== path) : a.length < 20 ? [...a, path] : a); }
   async function uploadFile(file: File) {
     if (!session) return;
-    try { const fd = new FormData(); fd.append("file", file); const uploaded = await post<{file: {name: string}}>(`/api/files/upload?session_id=${encodeURIComponent(session.id)}`, fd); const path = "uploads/" + uploaded.file.name; setAttachments(a => a.includes(path) || a.length >= 20 ? a : [...a,path]); await loadFiles(); notify("上传成功，文件已加入引用列表（最多 20 个）", "ok"); setFileOpen(true); }
+    try { const fd = new FormData(); fd.append("file", file); const uploaded = await post<{file: {name: string; rel_path?: string}}>(`/api/files/upload?session_id=${encodeURIComponent(session.id)}`, fd); const path = uploaded.file.rel_path || ("uploads/" + uploaded.file.name); setAttachments(a => a.includes(path) || a.length >= 20 ? a : [...a,path]); await loadFiles(); setDrawerTick(n => n + 1); notify("上传成功，文件已加入引用列表（最多 20 个）", "ok"); setFileOpen(true); }
     catch (e: any) { notify(e.message, "bad"); }
+  }
+  async function uploadRefPlotImage(file: File) {
+    if (!session) return;
+    if (!file.type.startsWith("image/") && !/\.(png|jpe?g|webp|gif|svg)$/i.test(file.name)) {
+      notify("请选择图片文件（PNG / JPG / WebP / SVG）", "warn");
+      return;
+    }
+    try {
+      const fd = new FormData();
+      fd.append("file", file, file.name || `ref_${Date.now()}.png`);
+      const uploaded = await post<{file: {name: string; rel_path?: string; raw_url?: string}}>(`/api/files/upload?session_id=${encodeURIComponent(session.id)}`, fd);
+      const relPath = uploaded.file.rel_path || ("uploads/" + uploaded.file.name);
+      const rawUrl = uploaded.file.raw_url || `/api/files/raw?session_id=${encodeURIComponent(session.id)}&path=${encodeURIComponent(relPath)}`;
+      setAttachments((a) => (a.includes(relPath) || a.length >= 20 ? a : [...a, relPath]));
+      const tpl = buildRefPlotCodePrompt({ relPath, rawUrl, language: "python" });
+      setInput((cur) => (cur.trim() ? `${cur.trim()}\n\n${tpl}` : tpl));
+      await loadFiles();
+      notify("已上传参考图并填入「纯代码复现」指令（严禁 AI 生图），直接发送即可", "ok");
+    } catch (e: any) {
+      notify("上传参考图失败：" + (e?.message || String(e)), "bad");
+    }
   }
   async function recommend() {
     setRecommendBusy(true);
@@ -86,7 +119,7 @@ export default function ChatView(props: Props) {
   const [runId, setRunId] = useState("");
   const [tick, setTick] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [model, setModel] = useState(session?.model || models[0]?.id || "dsh");
+  const [model, setModel] = useState((session?.model && !session.model.startsWith("api:") ? session.model : models.find(m => !m.id.startsWith("api:"))?.id) || "dsh");
   const [compute, setCompute] = useState(session?.compute || "local");
   const [auto, setAuto] = useState(!!session?.agent_auto);
   const [skillOpen, setSkillOpen] = useState(false);
@@ -102,7 +135,7 @@ export default function ChatView(props: Props) {
 
   useEffect(() => {
     if (!session) return;
-    setModel(session.model || models[0]?.id || "dsh");
+    setModel((!session.model?.startsWith("api:") && session.model) || models.find(m => !m.id.startsWith("api:"))?.id || "dsh");
     setCompute(session.compute || "local");
     setAuto(!!session.agent_auto);
   }, [session?.id, session?.model, session?.compute, session?.agent_auto, models]);
@@ -144,6 +177,15 @@ export default function ChatView(props: Props) {
   useEffect(() => {
     if (props.pendingPrompt) {
       setInput(props.pendingPrompt);
+      if (props.pendingAttachments && props.pendingAttachments.length > 0) {
+        setAttachments((prev) => {
+          const next = [...prev];
+          for (const p of props.pendingAttachments!) {
+            if (!next.includes(p) && next.length < 20) next.push(p);
+          }
+          return next;
+        });
+      }
       props.onConsumePendingPrompt();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -202,6 +244,8 @@ export default function ChatView(props: Props) {
         upsertAssistant((m) => ({ ...m, thinking: (m.thinking || "") + ev.data }));
       } else if (ev.type === "content") {
         upsertAssistant((m) => ({ ...m, content: (m.content || "") + ev.data }));
+      } else if (ev.type === "sessions_changed") {
+        void props.onRefreshSessions();
       } else if (ev.type === "error") {
         notify("模型错误：" + String(ev.data), "bad");
       } else if (ev.type === "done") {
@@ -225,6 +269,7 @@ export default function ChatView(props: Props) {
     try {
       const r = await api<{ messages: Message[] }>(`/api/sessions/${sid}`);
       setMessages(r.messages);
+      setDrawerTick((n) => n + 1);
       await props.onRefreshSessions();
       await props.onRefreshUser();
     } catch {
@@ -302,14 +347,49 @@ export default function ChatView(props: Props) {
     if (session) await props.onUpdateSession(session.id, { agent_auto: v });
   }
 
+  // Group spawned child sessions cleanly right under their parent session in the left sidebar
+  const orderedSessions = useMemo(() => {
+    const byId = new Map(sessions.map((s) => [s.id, s]));
+    const childrenByParent = new Map<string, Session[]>();
+    const roots: Session[] = [];
+    for (const s of sessions) {
+      const pid = s.parent_session_id || "";
+      if (pid && byId.has(pid)) {
+        const list = childrenByParent.get(pid) || [];
+        list.push(s);
+        childrenByParent.set(pid, list);
+      } else {
+        roots.push(s);
+      }
+    }
+    const flat: { session: Session; depth: number }[] = [];
+    const visited = new Set<string>();
+    const visit = (node: Session, depth: number) => {
+      if (visited.has(node.id)) return;
+      visited.add(node.id);
+      flat.push({ session: node, depth });
+      for (const ch of childrenByParent.get(node.id) || []) {
+        visit(ch, Math.min(depth + 1, 2));
+      }
+    };
+    for (const r of roots) visit(r, 0);
+    for (const s of sessions) if (!visited.has(s.id)) flat.push({ session: s, depth: 0 });
+    return flat;
+  }, [sessions]);
+
+  const parentSession = useMemo(
+    () => (session?.parent_session_id ? sessions.find((s) => s.id === session.parent_session_id) || null : null),
+    [sessions, session?.parent_session_id]
+  );
+
   const selectedSkillObjects = useMemo(() => {
     const ids = new Set(session?.selected_skills || []);
     return skills.filter((s) => ids.has(s.id));
   }, [skills, session?.selected_skills]);
 
   const modelOptions = useMemo(() => {
-    const list = [...models];
-    if (session?.model && !list.some((m) => m.id === session.model)) {
+    const list = models.filter(m => !m.id.startsWith("api:"));
+    if (session?.model && !session.model.startsWith("api:") && !list.some((m) => m.id === session.model)) {
       list.unshift({ id: session.model, label: session.model });
     }
     return list;
@@ -317,52 +397,117 @@ export default function ChatView(props: Props) {
 
   return (
     <div className="chat-layout">
-      {report && <div className="enhancement-modal-backdrop" onClick={() => setReport(null)}><section className="card enhancement-modal" role="dialog" aria-modal="true" aria-label="科研报告预览" onClick={e => e.stopPropagation()}><div className="row wrap"><h2>科研报告预览</h2><button className="btn" onClick={() => setReport(null)}>关闭</button><button className="btn" onClick={() => copyText(report.markdown)}>复制全文</button><button className="btn primary" onClick={() => {const url = URL.createObjectURL(new Blob([report.markdown], {type:"text/markdown;charset=utf-8"})); const a = document.createElement("a"); a.href=url; a.download=report.path?.split("/").pop() || "report.md"; a.click(); window.setTimeout(() => URL.revokeObjectURL(url),1000);}}>下载 Markdown</button></div><p className="muted">保存路径：{report.path || "未保存"}</p><MarkdownView text={report.markdown} onSendToCoder={props.onSendToCoder} onSaveToWorkspace={saveCode} /></section></div>}
+      {exportOpen && session && <ExportReportModal key={session.id} sessionId={session.id} onClose={() => setExportOpen(false)} />}
+      {report && <div className="enhancement-modal-backdrop" onClick={() => setReport(null)}><section className="card enhancement-modal" role="dialog" aria-modal="true" aria-label="科研报告预览" onClick={e => e.stopPropagation()}><div className="row wrap"><h2>科研报告预览</h2><button className="btn" onClick={() => setReport(null)}>关闭</button><button className="btn" onClick={() => copyText(report.markdown)}>复制全文</button><button className="btn primary" onClick={() => {const url = URL.createObjectURL(new Blob([report.markdown], {type:"text/markdown;charset=utf-8"})); const a = document.createElement("a"); a.href=url; a.download=report.path?.split("/").pop() || "report.md"; a.click(); window.setTimeout(() => URL.revokeObjectURL(url),1000);}}>下载 Markdown</button></div><p className="muted">保存路径：{report.path || "未保存"}</p><MarkdownView sessionId={session?.id} text={report.markdown} onSendToCoder={props.onSendToCoder} onSaveToWorkspace={saveCode} /></section></div>}
+      <DistillSkillModal
+        open={distillOpen}
+        sessions={sessions}
+        defaultSessionId={session?.id || ""}
+        categories={props.skillCategories}
+        onClose={() => setDistillOpen(false)}
+        notify={notify}
+        onSaved={async (skill, mount) => {
+          await props.onRefreshSkills?.();
+          if (mount && session) {
+            props.onToggleSkill(skill.id);
+          }
+        }}
+      />
 
       <aside className="session-side">
         <div className="side-head">
           <button className="btn primary" onClick={props.onNewSession}>＋ 新建对话</button>
         </div>
         <div className="session-list">
-          {sessions.map((s) => (
+          {orderedSessions.map(({ session: s, depth }) => (
             <div
               key={s.id}
-              className={"session-item" + (s.id === session?.id ? " active" : "")}
+              className={
+                "session-item" +
+                (s.id === session?.id ? " active" : "") +
+                (depth > 0 || s.parent_session_id ? " is-child" : "")
+              }
               onClick={() => props.onSelectSession(s.id)}
             >
               <div className="session-title">
-                <span>{s.title || "未命名"}</span>
-                <button
-                  className="icon-btn"
-                  title="删除会话"
-                  onClick={(e) => {
+                <span
+                  title="双击重命名"
+                  onDoubleClick={(e) => {
                     e.stopPropagation();
-                    props.onDeleteSession(s.id);
+                    const next = window.prompt("重命名对话：", s.title || "");
+                    if (next && next.trim() && next.trim() !== s.title) {
+                      void props.onUpdateSession(s.id, { title: next.trim().slice(0, 60) });
+                    }
                   }}
                 >
-                  ×
-                </button>
+                  {s.title || "未命名"}
+                </span>
+                <span className="row" style={{ gap: 2 }}>
+                  <button
+                    className="icon-btn"
+                    title="重命名会话"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const next = window.prompt("重命名对话：", s.title || "");
+                      if (next && next.trim() && next.trim() !== s.title) {
+                        void props.onUpdateSession(s.id, { title: next.trim().slice(0, 60) });
+                      }
+                    }}
+                  >
+                    ✎
+                  </button>
+                  <button
+                    className="icon-btn"
+                    title="删除会话"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      props.onDeleteSession(s.id);
+                    }}
+                  >
+                    ×
+                  </button>
+                </span>
               </div>
-              <div className="session-meta">{fmtTime(s.updated_at)} · {s.model}</div>
+              <div className="session-meta">
+                {(depth > 0 || s.parent_session_id) && <span className="child-agent-badge">↳ 子智能体</span>}
+                <span>{fmtTime(s.updated_at)} · {s.model}</span>
+              </div>
             </div>
           ))}
           {sessions.length === 0 && <div className="empty">还没有会话，点上方新建。</div>}
         </div>
         <div className="side-foot">
           <div className="muted small">账号：{props.user?.name || "—"}</div>
-          <div className="muted small">会话按账号隔离；每会话独立技能与环境。</div>
         </div>
       </aside>
 
       <section className="chat-main">
         <div className="chat-head">
-          <div>
+          <div className="row wrap">
             <b>{session?.title || "灵敏度加满的工作台"}</b>
+            {parentSession && (
+              <button
+                type="button"
+                className="chip-btn on"
+                onClick={() => props.onSelectSession(parentSession.id)}
+                title={`返回父对话：${parentSession.title}`}
+              >
+                ↳ 子智能体 · 返回「{parentSession.title}」
+              </button>
+            )}
             <span className="muted small"> · {model} · {compute === "local" ? "本机" : compute}</span>
           </div>
-          <div className="chat-head-right">{workspaceButton}<label className="ctrl-label">Agent / 模型<select value={model} onChange={e => changeModel(e.target.value)}>{[false,true].map(custom => <optgroup key={String(custom)} label={custom ? "自定义 API 线路" : "本机 Agent CLI"}>{modelOptions.filter(m => m.id.startsWith("api:") === custom).map(m => <option key={m.id} value={m.id} disabled={m.available === false}>{m.label || m.id}</option>)}</optgroup>)}</select></label>
+          <div className="chat-head-right">{workspaceButton}<label className="ctrl-label">Agent / 模型<select value={model} onChange={e => changeModel(e.target.value)}>{modelOptions.map(m => <option key={m.id} value={m.id} disabled={m.available === false}>{m.label || m.id}</option>)}</select></label>
             <label className="ctrl-label">算力<select value={compute} onChange={e => changeCompute(e.target.value)}>{computes.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label><button className="btn sm" onClick={() => setSkillOpen(v => !v)}>技能 {selectedSkillObjects.length}</button><label className="check-label"><input type="checkbox" checked={useRag} onChange={e => setUseRag(e.target.checked)} />知识库 RAG</label><label className="check-label"><input type="checkbox" checked={auto} onChange={toggleAuto} />自动执行</label><span className="chip">tick #{tick}</span>{compute.startsWith("ssh:") && <span className="chip ok">{computes.find(c => c.id === compute)?.label || "SSH"}</span>}
             <span className={"chip " + (running ? "warn" : "ok")}>{running ? "SSE streaming…" : "idle"}</span>
+            <button
+              type="button"
+              className={"btn sm" + (drawerOpen ? " active" : "")}
+              onClick={() => setDrawerOpen((v) => !v)}
+              title="展开/收起右侧文件夹窗口"
+            >
+              📁 文件栏
+            </button>
           </div>
         </div>
 
@@ -372,7 +517,6 @@ export default function ChatView(props: Props) {
             <div className="empty chat-empty">
               <div className="big-ico">◈</div>
               <h3>从一个想法，开始你的分析</h3>
-              <p>描述研究问题，选择 Agent / 算力 / 技能，发送后由所选 Agent 流式返回。</p>
               <div className="example-row">
                 {["帮我规划一个 bulk RNA-seq 差异分析流程", "单细胞聚类 resolution 怎么选？", "解释一下这个技能的适用场景"].map((x) => (
                   <button key={x} className="chip-btn" onClick={() => setInput(x)}>{x}</button>
@@ -395,7 +539,7 @@ export default function ChatView(props: Props) {
                   </details>
                 )}
                 <div className="msg-content">
-                  {m.role === "assistant" ? <MarkdownView onSendToCoder={props.onSendToCoder} onSaveToWorkspace={saveCode} text={m.content || (running ? "正在生成…" : "")} /> : m.content}
+                  {m.role === "assistant" ? <MarkdownView sessionId={session?.id} onSendToCoder={props.onSendToCoder} onSaveToWorkspace={saveCode} text={m.content || (running ? "正在生成…" : "")} /> : m.content}
                 </div>
               </div>
             </div>
@@ -409,7 +553,7 @@ export default function ChatView(props: Props) {
             <label className="ctrl-label">
               Agent / 模型
               <select value={model} onChange={(e) => changeModel(e.target.value)}>
-                {[false,true].map(custom => <optgroup key={String(custom)} label={custom ? "自定义 API 线路" : "本机 Agent CLI"}>{modelOptions.filter(m => m.id.startsWith("api:") === custom).map(m => <option key={m.id} value={m.id} disabled={m.available === false}>{m.label || m.id}</option>)}</optgroup>)}
+                {modelOptions.map(m => <option key={m.id} value={m.id} disabled={m.available === false}>{m.label || m.id}</option>)}
               </select>
             </label>
             <label className="ctrl-label">
@@ -453,22 +597,51 @@ export default function ChatView(props: Props) {
               <input type="checkbox" checked={auto} onChange={toggleAuto} />
               自动执行
             </label>
-            <span className="muted small">{auto ? "自动执行已开启（使用 auto 场景提示词）" : "自动执行未开启"}</span>
           </div>
 
           <div className="row wrap attachment-tools">
-            <button className="btn sm" disabled={!session} onClick={() => {setFileOpen(!fileOpen); if (!fileOpen) loadFiles();}}>📎 引用文件 · {attachments.length}/20</button>
-            <button className="btn sm" disabled={!session} onClick={() => uploadRef.current?.click()}>↑ 上传文件</button>
+            <button type="button" className="btn sm" disabled={!session} onClick={() => {setFileOpen(!fileOpen); if (!fileOpen) loadFiles();}}>📎 引用文件 · {attachments.length}/20</button>
+            <button type="button" className="btn sm" disabled={!session} onClick={() => uploadRef.current?.click()}>↑ 上传文件</button>
+            <button type="button" className="btn sm primary" disabled={!session} onClick={() => refImgUploadRef.current?.click()} title="上传参考图并生成强制纯代码复现指令（严禁 AI 生图）">🎯 上传参考图（代码复现）</button>
             <input hidden type="file" ref={uploadRef} onChange={e => {const file = e.target.files?.[0]; if (file) uploadFile(file); e.target.value = "";}} />
-            {input.trim() && <button className="btn sm" disabled={recommendBusy} onClick={recommend}>{recommendBusy ? "推荐中…" : "✨ 推荐技能"}</button>}
+            <input hidden type="file" accept="image/*,.png,.jpg,.jpeg,.webp,.svg" ref={refImgUploadRef} onChange={e => {const file = e.target.files?.[0]; if (file) uploadRefPlotImage(file); e.target.value = "";}} />
+            {input.trim() && <button type="button" className="btn sm" disabled={recommendBusy} onClick={recommend}>{recommendBusy ? "推荐中…" : "✨ 推荐技能"}</button>}
           </div>
           {fileOpen && <div className="attachment-list">{files.map(f => <label key={f.path} className="check-label"><input type="checkbox" checked={attachments.includes(f.path)} disabled={!attachments.includes(f.path) && attachments.length >= 20} onChange={() => toggleAttachment(f.path)} />{f.path}</label>)}{!files.length && <div className="muted">当前工作区没有可引用文件</div>}</div>}
-          <div className="row wrap">{attachments.map(path => <button className="chip-btn on" key={path} onClick={() => toggleAttachment(path)} title="移除附件">{path} ×</button>)}</div>
-          <div className="row wrap">{recommendations.map(s => <button className={"chip-btn" + (session?.selected_skills.includes(s.id) ? " on" : "")} key={s.id} title={s.description} onClick={() => props.onToggleSkill(s.id)}>{session?.selected_skills.includes(s.id) ? "✓ " : "+ "}{s.name} · {s.matched_terms.join("、")}</button>)}</div>
+          {session && attachments.some((p) => /\.(png|jpe?g|webp|gif|svg)$/i.test(p)) && (
+            <div className="chat-ref-strip">
+              {attachments
+                .filter((p) => /\.(png|jpe?g|webp|gif|svg)$/i.test(p))
+                .map((p) => {
+                  const raw = `/api/files/raw?session_id=${encodeURIComponent(session.id)}&path=${encodeURIComponent(p)}`;
+                  return (
+                    <div key={p} className="chat-ref-thumb">
+                      <a href={raw} target="_blank" rel="noreferrer"><img src={raw} alt={p} /></a>
+                      <div>
+                        <div className="mono small">{p}</div>
+                        <span className="muted small">参考图 · 纯代码复现</span>
+                      </div>
+                      <button type="button" className="btn sm" onClick={() => toggleAttachment(p)} title="移除">×</button>
+                    </div>
+                  );
+                })}
+            </div>
+          )}
+          <div className="row wrap">{attachments.map(path => <button type="button" className="chip-btn on" key={path} onClick={() => toggleAttachment(path)} title="移除附件">{path} ×</button>)}</div>
+          <div className="row wrap">{recommendations.map(s => <button type="button" className={"chip-btn" + (session?.selected_skills.includes(s.id) ? " on" : "")} key={s.id} title={s.description} onClick={() => props.onToggleSkill(s.id)}>{session?.selected_skills.includes(s.id) ? "✓ " : "+ "}{s.name} · {s.matched_terms.join("、")}</button>)}</div>
           <textarea
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="描述你的分析需求，或直接提问…（Enter 发送，Shift+Enter 换行）"
+            placeholder="描述你的分析需求，或直接 Ctrl+V 粘贴参考图让 Agent 用代码复现…（Enter 发送，Shift+Enter 换行）"
+            onPaste={(e) => {
+              const items = Array.from(e.clipboardData?.items || []);
+              const imgItem = items.find((it) => it.type.startsWith("image/"));
+              if (imgItem && session) {
+                e.preventDefault();
+                const file = imgItem.getAsFile();
+                if (file) void uploadRefPlotImage(file);
+              }
+            }}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing || e.keyCode === 229) return;
               if (e.key === "Enter" && !e.shiftKey) {
@@ -480,10 +653,12 @@ export default function ChatView(props: Props) {
 
           <div className="composer-foot">
             <div className="quick-btns">
-              <button className="quick" onClick={() => props.onNavigate("coder")}>代码者</button>
-              <button className="quick" onClick={() => props.onNavigate("tasks")}>任务</button>
-              <button className="quick" onClick={generateReport} disabled={!session || reportBusy}>{reportBusy ? "生成报告中…" : "📄 总结并生成报告"}</button>
-              <button className="quick" onClick={() => props.onNavigate("literature")}>RAG库速递</button>
+              <button type="button" className="quick" onClick={() => props.onNavigate("coder")}>生信工坊</button>
+              <button type="button" className="quick" onClick={() => props.onNavigate("tasks")}>任务</button>
+              <button type="button" className="quick" onClick={() => setDistillOpen(true)} disabled={!session}>✨ 蒸馏为 Skill</button>
+              <button type="button" className="quick" onClick={() => setExportOpen(true)} disabled={!session}>📄 导出科研报告</button>
+              <button type="button" className="quick" onClick={generateReport} disabled={!session || reportBusy}>{reportBusy ? "生成报告中…" : "📄 总结并生成报告"}</button>
+              <button type="button" className="quick" onClick={() => props.onNavigate("literature")}>参考文献速递</button>
             </div>
             <div className="composer-actions">
               {running ? (
@@ -498,6 +673,19 @@ export default function ChatView(props: Props) {
           </div>
         </div>
       </section>
+
+      {drawerOpen && (
+        <WorkspaceDrawer
+          session={session}
+          attachments={attachments}
+          onToggleAttachment={toggleAttachment}
+          onOpenWorkspace={props.onOpenWorkspace}
+          onSendToChat={(p) => setInput(p)}
+          onClose={() => setDrawerOpen(false)}
+          refreshTick={drawerTick}
+          notify={notify}
+        />
+      )}
     </div>
   );
 }

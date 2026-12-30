@@ -249,9 +249,82 @@ async def biosoft_discover(args):
     return {'tools':[{'name':n,'available':bool(shutil.which(n,path=search)),'path':shutil.which(n,path=search) or ''} for n in ssh_manager.BIO_PROGRAMS], 'tbtools':tbtools_status()}
 
 
-HANDLERS={f.__name__:f for f in (tbtools_status,tbtools_run,fasta_stats,fasta_transform,gff3_summary,motif_scan,gene_set_venn,deg_filter_summary,biosoft_discover,ssh_hosts_list,ssh_host_probe)}
+
+def _sop_actor(args):
+    # Stdio has no HTTP session: identity is supplied only by the trusted launcher,
+    # never by tool arguments. Explicit local execution must also be enabled.
+    if os.environ.get('YCFS_ENABLE_LOCAL_EXECUTION') != '1' or not os.environ.get('YCFS_SOP_USER_ID','').isdigit():
+        raise ValueError('SOP stdio requires trusted launcher YCFS_SOP_USER_ID and YCFS_ENABLE_LOCAL_EXECUTION=1; use authenticated /api/sop endpoints otherwise')
+    return int(os.environ['YCFS_SOP_USER_ID'])
+
+
+async def sop_project_list(args):
+    from app import sop_sandbox
+    uid=_sop_actor(args);conn=db.connect()
+    try:return {'projects':[dict(r) for r in conn.execute('SELECT * FROM sop_projects WHERE user_id=?',(uid,))],'blueprints':sop_sandbox.SOP_BLUEPRINTS}
+    finally:conn.close()
+
+
+async def sop_sync_to_remote(args):
+    from app import sop_sandbox
+    uid=_sop_actor(args);conn=db.connect()
+    try:return await sop_sandbox.sync_up(conn,sop_sandbox._project(conn,uid,args['project_id']),args['file_path'])
+    finally:conn.close()
+
+
+async def sop_pull_deliverables(args):
+    from app import sop_sandbox
+    uid=_sop_actor(args);conn=db.connect()
+    try:return await sop_sandbox.pull_deliverables(conn,sop_sandbox._project(conn,uid,args['project_id']))
+    finally:conn.close()
+
+
+def _bridge_request(method, path, payload=None):
+    import urllib.request
+    from urllib.parse import urlsplit
+    from app import agent_bridge
+    url = agent_bridge.base_url()
+    parsed = urlsplit(url)
+    if parsed.hostname not in ('127.0.0.1', '::1', 'localhost') or parsed.scheme != 'http':
+        raise ValueError('BIO_BRIDGE_URL must be a loopback HTTP URL')
+    token = os.environ.get('BIO_BRIDGE_TOKEN') or agent_bridge.get_bridge_token()
+    request = urllib.request.Request(url + '/api/bridge' + path,
+        data=json.dumps(payload).encode() if payload is not None else None,
+        headers={'X-Bridge-Token': token, 'Content-Type': 'application/json'}, method=method)
+    # Never send local credentials through a proxy or follow a remote redirect.
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            return None
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    with opener.open(request, timeout=310) as response:
+        return json.load(response)
+
+
+def workbench_list_sessions(args):
+    return _bridge_request('GET', '/sessions')
+
+
+def workbench_create_session(args):
+    return _bridge_request('POST', '/sessions', args)
+
+
+def workbench_send_message(args):
+    from urllib.parse import quote
+    return _bridge_request('POST', '/sessions/' + quote(args['session_id'], safe='') + '/message', args)
+
+
+def external_agent_spawn(args):
+    return _bridge_request('POST', '/outbound/spawn', args)
+
+
+HANDLERS={f.__name__:f for f in (workbench_list_sessions,workbench_create_session,workbench_send_message,external_agent_spawn,tbtools_status,tbtools_run,fasta_stats,fasta_transform,gff3_summary,motif_scan,gene_set_venn,deg_filter_summary,biosoft_discover,ssh_hosts_list,ssh_host_probe,sop_project_list,sop_sync_to_remote,sop_pull_deliverables)}
 COMMON={'fasta_text':{'type':'string'},'file_path':{'type':'string'}}
 PROPERTIES={
+ 'workbench_list_sessions': {},
+ 'workbench_create_session': {**{k:{'type':'string'} for k in ('title','model','compute','work_dir','caller','peer_ref','prompt')}, 'wait':{'type':'boolean'}, 'auto':{'type':'boolean'}, 'timeout_s':{'type':'integer'}},
+ 'workbench_send_message': {**{k:{'type':'string'} for k in ('session_id','prompt','model')}, 'wait':{'type':'boolean'}, 'timeout_s':{'type':'integer'}, 'attachments':{'type':'array','items':{'type':'string'}}},
+ 'external_agent_spawn': {**{k:{'type':'string'} for k in ('target','title','task','work_dir','session_id','mode')}, 'callback_to_session':{'type':'boolean'}, 'wait':{'type':'boolean'}},
+ 'sop_project_list':{}, 'sop_sync_to_remote':{'project_id':{'type':'string'},'file_path':{'type':'string'}}, 'sop_pull_deliverables':{'project_id':{'type':'string'}},
  'tbtools_status':{}, 'tbtools_run':{'module':{'type':'string','enum':[*MODULES,'Custom']},'class_name':{'type':'string'},'args':{'type':'array','items':{'type':'string'}}},
  'fasta_stats':COMMON,
  'fasta_transform':{**COMMON,'operation':{'type':'string','enum':['extract_ids','reverse_complement','translate_dna','filter_length','find_orfs']},'ids':{'type':'array','items':{'type':'string'}},'min_len':{'type':'integer'},'max_len':{'type':'integer'},'frame':{'type':'integer','default':1}},
@@ -260,7 +333,7 @@ PROPERTIES={
  'gene_set_venn':{'sets':{'type':'object','additionalProperties':{'oneOf':[{'type':'array','items':{'type':'string'}},{'type':'string'}]}},'case_insensitive':{'type':'boolean'}},
  'deg_filter_summary':{'table_text':{'type':'string'},'file_path':{'type':'string'},**{k:{'type':'string'} for k in ('gene_col','log2fc_col','padj_col')},'fc_cutoff':{'type':'number','default':1},'padj_cutoff':{'type':'number','default':.05},'top_n':{'type':'integer','default':20}},
  'biosoft_discover':{'ssh_host_id':{'type':'string'}},'ssh_hosts_list':{},'ssh_host_probe':{'ssh_host_id':{'type':'string'}}}
-REQUIRED={'fasta_transform':['operation'],'motif_scan':['pattern'],'gene_set_venn':['sets'],'ssh_host_probe':['ssh_host_id']}
+REQUIRED={'workbench_send_message':['session_id','prompt'],'external_agent_spawn':['target','task'],'fasta_transform':['operation'],'motif_scan':['pattern'],'gene_set_venn':['sets'],'ssh_host_probe':['ssh_host_id']}
 TOOLS=[{'name':n,'description':n.replace('_',' ')+'; file input is restricted to workspaces; coordinates are 1-based inclusive.', 'inputSchema':{'type':'object','properties':PROPERTIES[n], 'required':REQUIRED.get(n,[])}} for n in HANDLERS]
 
 

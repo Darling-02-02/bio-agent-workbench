@@ -58,4 +58,5 @@ def public_user(user) -> dict:
         "balance": round(float(user["balance"]), 4),
         "is_admin": bool(user["is_admin"]),
         "created_at": user["created_at"],
+        **{key: user[key] if key in user.keys() else default for key, default in (("github_login", ""), ("avatar_url", ""), ("auth_provider", "local"))},
     }

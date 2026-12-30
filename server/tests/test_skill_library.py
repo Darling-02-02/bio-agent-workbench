@@ -25,7 +25,8 @@ class BundledSkillLibrary(unittest.TestCase):
         self.assertEqual(first["count"], 2436)
         self.assertEqual(first["inserted"], 2436)
         count = conn.execute("SELECT COUNT(*) AS n FROM skills").fetchone()["n"]
-        self.assertEqual(count, 2436)
+        self.assertEqual(count, 2437)  # original library plus the MIT geng-skills runtime
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM skills WHERE name='geng-skills'").fetchone()[0], 1)
         priced = conn.execute("SELECT COUNT(*) AS n FROM skills WHERE price<>0").fetchone()["n"]
         self.assertEqual(priced, 0)
         second = skill_library.sync(conn)
