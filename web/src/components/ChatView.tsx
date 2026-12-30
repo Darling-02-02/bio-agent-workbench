@@ -4,6 +4,7 @@ import ExportReportModal from "./ExportReportModal";
 import WorkspaceDrawer from "./WorkspaceDrawer";
 import { buildRefPlotCodePrompt } from "./bioTemplates";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api, post } from "../api";
 import type { ComputeInfo, Message, ModelInfo, Session, Skill, ToastItem, User } from "../types";
 
@@ -528,31 +529,21 @@ export default function ChatView(props: Props) {
         {sessionCtxMenu && (() => {
           const target = sessions.find((x) => x.id === sessionCtxMenu.id);
           if (!target) return null;
-          return (
+          return createPortal(
             <div
+              className="session-ctx-menu"
               onClick={(e) => e.stopPropagation()}
               onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}
               style={{
                 position: "fixed",
                 left: sessionCtxMenu.x,
                 top: sessionCtxMenu.y,
-                zIndex: 9999,
-                minWidth: 152,
-                padding: 6,
-                borderRadius: 12,
-                background: "var(--surface-strong, rgba(255,255,255,0.92))",
-                backdropFilter: "blur(16px)",
-                WebkitBackdropFilter: "blur(16px)",
-                border: "1px solid var(--border, rgba(148,163,184,0.35))",
-                boxShadow: "0 12px 28px rgba(15,23,42,0.18)",
-                display: "flex",
-                flexDirection: "column",
-                gap: 2,
+                zIndex: 99999,
               }}
             >
               <button
-                className="btn ghost sm"
-                style={{ justifyContent: "flex-start", gap: 8, width: "100%" }}
+                type="button"
+                className="ctx-menu-item"
                 onClick={() => {
                   setSessionCtxMenu(null);
                   setEditingSessionId(target.id);
@@ -562,8 +553,8 @@ export default function ChatView(props: Props) {
                 <span>✎</span><span>重命名</span>
               </button>
               <button
-                className="btn ghost sm"
-                style={{ justifyContent: "flex-start", gap: 8, width: "100%" }}
+                type="button"
+                className="ctx-menu-item"
                 onClick={() => {
                   setSessionCtxMenu(null);
                   void copyText(target.title || "未命名");
@@ -572,8 +563,8 @@ export default function ChatView(props: Props) {
                 <span>📄</span><span>复制标题</span>
               </button>
               <button
-                className="btn ghost sm"
-                style={{ justifyContent: "flex-start", gap: 8, width: "100%", color: "var(--bad, #dc2626)" }}
+                type="button"
+                className="ctx-menu-item danger"
                 onClick={() => {
                   setSessionCtxMenu(null);
                   props.onDeleteSession(target.id);
@@ -581,7 +572,8 @@ export default function ChatView(props: Props) {
               >
                 <span>×</span><span>删除对话</span>
               </button>
-            </div>
+            </div>,
+            document.body
           );
         })()}
         <div className="side-foot">
@@ -624,20 +616,22 @@ export default function ChatView(props: Props) {
           {!loading && messages.length === 0 && (
             <div className="empty chat-empty chat-empty-bare">
               <div className="dna-hero-wrap" aria-hidden="true">
-                <svg className="dna-hero-svg" viewBox="0 0 120 120" width="96" height="96" fill="none">
+                <svg className="dna-hero-svg" viewBox="0 0 280 86" width="260" height="80" fill="none">
                   <defs>
-                    <linearGradient id="dnaGradA" x1="20" y1="8" x2="100" y2="112" gradientUnits="userSpaceOnUse">
-                      <stop offset="0%" stopColor="#67e8f9" />
-                      <stop offset="52%" stopColor="#38bdf8" />
-                      <stop offset="100%" stopColor="#34d399" />
+                    <linearGradient id="dnaWaveA" x1="10" y1="43" x2="270" y2="43" gradientUnits="userSpaceOnUse">
+                      <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.25" />
+                      <stop offset="28%" stopColor="#67e8f9" />
+                      <stop offset="68%" stopColor="#34d399" />
+                      <stop offset="100%" stopColor="#60a5fa" stopOpacity="0.25" />
                     </linearGradient>
-                    <linearGradient id="dnaGradB" x1="100" y1="8" x2="20" y2="112" gradientUnits="userSpaceOnUse">
-                      <stop offset="0%" stopColor="#34d399" />
-                      <stop offset="50%" stopColor="#60a5fa" />
-                      <stop offset="100%" stopColor="#67e8f9" />
+                    <linearGradient id="dnaWaveB" x1="10" y1="43" x2="270" y2="43" gradientUnits="userSpaceOnUse">
+                      <stop offset="0%" stopColor="#34d399" stopOpacity="0.25" />
+                      <stop offset="35%" stopColor="#60a5fa" />
+                      <stop offset="72%" stopColor="#67e8f9" />
+                      <stop offset="100%" stopColor="#34d399" stopOpacity="0.25" />
                     </linearGradient>
-                    <filter id="dnaGlow" x="-40%" y="-40%" width="180%" height="180%">
-                      <feGaussianBlur stdDeviation="3.2" result="blur" />
+                    <filter id="dnaGlow" x="-20%" y="-40%" width="140%" height="180%">
+                      <feGaussianBlur stdDeviation="2.8" result="blur" />
                       <feMerge>
                         <feMergeNode in="blur" />
                         <feMergeNode in="SourceGraphic" />
@@ -645,23 +639,44 @@ export default function ChatView(props: Props) {
                     </filter>
                   </defs>
                   <g filter="url(#dnaGlow)">
-                    <line x1="40" y1="22" x2="80" y2="22" stroke="#67e8f9" strokeWidth="2.4" strokeOpacity="0.72" strokeLinecap="round" />
-                    <line x1="47" y1="36" x2="73" y2="36" stroke="#34d399" strokeWidth="2.4" strokeOpacity="0.80" strokeLinecap="round" />
-                    <line x1="47" y1="84" x2="73" y2="84" stroke="#60a5fa" strokeWidth="2.4" strokeOpacity="0.80" strokeLinecap="round" />
-                    <line x1="40" y1="98" x2="80" y2="98" stroke="#67e8f9" strokeWidth="2.4" strokeOpacity="0.72" strokeLinecap="round" />
-                    <line x1="51" y1="50" x2="69" y2="50" stroke="#a5f3fc" strokeWidth="2.2" strokeOpacity="0.85" strokeLinecap="round" />
-                    <line x1="51" y1="70" x2="69" y2="70" stroke="#6ee7b7" strokeWidth="2.2" strokeOpacity="0.85" strokeLinecap="round" />
-                    <path d="M34 10 C34 38, 86 42, 86 60 C86 78, 34 82, 34 110" stroke="url(#dnaGradA)" strokeWidth="4.2" strokeLinecap="round" />
-                    <path d="M86 10 C86 38, 34 42, 34 60 C34 78, 86 82, 86 110" stroke="url(#dnaGradB)" strokeWidth="4.2" strokeLinecap="round" />
-                    <circle cx="40" cy="22" r="3.4" fill="#cffafe" />
-                    <circle cx="80" cy="22" r="3.4" fill="#a7f3d0" />
-                    <circle cx="60" cy="60" r="3.8" fill="#ffffff" />
-                    <circle cx="40" cy="98" r="3.4" fill="#bae6fd" />
-                    <circle cx="80" cy="98" r="3.4" fill="#a5f3fc" />
+                    {Array.from({ length: 19 }).map((_, i) => {
+                      const x = 18 + i * 13.5;
+                      const ph = (i / 18) * Math.PI * 3;
+                      const y1 = 43 + Math.sin(ph) * 24;
+                      const y2 = 43 - Math.sin(ph) * 24;
+                      const op = Math.sin((i / 18) * Math.PI) * 0.85 + 0.12;
+                      return (
+                        <g key={i} opacity={op}>
+                          <line x1={x} y1={y1} x2={x} y2={y2} stroke={i % 2 === 0 ? "#67e8f9" : "#34d399"} strokeWidth="1.7" strokeOpacity="0.72" strokeLinecap="round" />
+                          <circle cx={x} cy={y1} r={i % 3 === 0 ? 3.0 : 2.1} fill="#e0f2fe" />
+                          <circle cx={x} cy={y2} r={i % 3 === 0 ? 2.8 : 2.0} fill="#d1fae5" />
+                        </g>
+                      );
+                    })}
+                    <path
+                      stroke="url(#dnaWaveA)"
+                      strokeWidth="3.2"
+                      strokeLinecap="round"
+                      d={Array.from({ length: 73 }).map((_, i) => {
+                        const x = 12 + (i / 72) * 256;
+                        const y = 43 + Math.sin((i / 72) * Math.PI * 3) * 24;
+                        return `${i === 0 ? "M" : "L"} ${x.toFixed(1)},${y.toFixed(1)}`;
+                      }).join(" ")}
+                    />
+                    <path
+                      stroke="url(#dnaWaveB)"
+                      strokeWidth="3.2"
+                      strokeLinecap="round"
+                      d={Array.from({ length: 73 }).map((_, i) => {
+                        const x = 12 + (i / 72) * 256;
+                        const y = 43 - Math.sin((i / 72) * Math.PI * 3) * 24;
+                        return `${i === 0 ? "M" : "L"} ${x.toFixed(1)},${y.toFixed(1)}`;
+                      }).join(" ")}
+                    />
                   </g>
                 </svg>
               </div>
-              <h3 className="chat-empty-title">只属于你自己的飞鱼科研工作台</h3>
+              <h3 className="chat-empty-title">Only for you Bio</h3>
             </div>
           )}
           {messages.map((m) => (
