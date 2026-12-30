@@ -2141,13 +2141,56 @@ dialog.marketplace-dialog::backdrop { background: rgba(0,0,0,.48); backdrop-filt
   z-index: -1;
   pointer-events: none;
   background-image:
-    linear-gradient(180deg, rgba(3, 10, 22, 0.34), rgba(3, 12, 24, 0.72)),
+    linear-gradient(180deg, rgba(3, 10, 22, 0.28), rgba(3, 12, 24, 0.62)),
     url("/themes/biologist-lab.jpg");
   background-size: cover;
-  background-position: center 28%;
+  background-position: center 22%;
   background-repeat: no-repeat;
-  filter: blur(var(--custom-blur, 6px)) saturate(125%) brightness(0.88);
+  filter: saturate(122%) brightness(0.86);
   transition: filter 120ms ease;
+}
+/* Bare luminous DNA hero on empty chat — zero card box behind it */
+.chat-empty-bare,
+[data-theme="biologist"] .chat-empty-bare,
+[data-theme="biologist"][data-appearance="day"] .chat-empty-bare,
+[data-theme="custom"] .chat-empty-bare,
+[data-theme="custom"][data-appearance="night"] .chat-empty-bare {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  max-width: 780px !important;
+  padding: 20px 12px !important;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+.dna-hero-wrap {
+  animation: dnaFloat 4.2s ease-in-out infinite;
+  filter: drop-shadow(0 0 18px rgba(56, 189, 248, 0.45));
+}
+.dna-hero-svg {
+  display: block;
+}
+.chat-empty .chat-empty-title,
+.chat-empty-bare h3 {
+  font-size: clamp(28px, 3vw, 40px) !important;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  margin: 0 !important;
+  color: #f8fafc;
+  text-shadow: 0 4px 24px rgba(2, 12, 28, 0.72), 0 0 28px rgba(56, 189, 248, 0.32);
+}
+[data-appearance="day"] .chat-empty-bare h3 {
+  color: #0f2744;
+  text-shadow: 0 2px 18px rgba(255, 255, 255, 0.92), 0 0 22px rgba(56, 189, 248, 0.25);
+}
+@keyframes dnaFloat {
+  0%, 100% { transform: translateY(0px) scale(1); }
+  50% { transform: translateY(-7px) scale(1.03); }
 }
 [data-theme="biologist"] .topbar,
 [data-theme="biologist"] .navigation-rail,

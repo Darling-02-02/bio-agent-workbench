@@ -40,7 +40,7 @@ const NIGHT_THEME_KEY = "ycfs-night-theme";
 const BRAND_LOGO_KEY = "bio-brand-logo";
 const BRAND_NAME_KEY = "bio-brand-name";
 
-export const DEFAULT_BRAND_NAME = "灵敏度加满的工作台";
+export const DEFAULT_BRAND_NAME = "飞鱼科研工作台";
 
 function isTheme(v: string | null): v is ThemeId {
   return v === "custom" || v === "genome" || v === "dark" || v === "light" || v === "sunny" || v === "ocean" || v === "forest" || v === "biologist";
@@ -161,7 +161,7 @@ export function readTheme(): ThemeId {
   } catch {
     /* ignore */
   }
-  return "genome";
+  return "biologist";
 }
 
 export function readDayNightMode(): DayNightMode {
@@ -176,7 +176,7 @@ export function readDayNightMode(): DayNightMode {
   } catch {
     /* ignore */
   }
-  return "auto_time";
+  return "night";
 }
 
 export function saveDayNightMode(mode: DayNightMode): void {

@@ -622,18 +622,46 @@ export default function ChatView(props: Props) {
         <div className="messages">
           {loading && <div className="empty">加载消息中…</div>}
           {!loading && messages.length === 0 && (
-            <div className="empty chat-empty">
-              <div className="big-ico" aria-hidden="true">
-                <svg viewBox="0 0 48 48" width="44" height="44" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M14 6c0 9 20 9 20 18s-20 9-20 18" />
-                  <path d="M34 6c0 9-20 9-20 18s20 9 20 18" />
-                  <line x1="17" y1="12" x2="31" y2="12" />
-                  <line x1="19" y1="18" x2="29" y2="18" />
-                  <line x1="19" y1="30" x2="29" y2="30" />
-                  <line x1="17" y1="36" x2="31" y2="36" />
+            <div className="empty chat-empty chat-empty-bare">
+              <div className="dna-hero-wrap" aria-hidden="true">
+                <svg className="dna-hero-svg" viewBox="0 0 120 120" width="96" height="96" fill="none">
+                  <defs>
+                    <linearGradient id="dnaGradA" x1="20" y1="8" x2="100" y2="112" gradientUnits="userSpaceOnUse">
+                      <stop offset="0%" stopColor="#67e8f9" />
+                      <stop offset="52%" stopColor="#38bdf8" />
+                      <stop offset="100%" stopColor="#34d399" />
+                    </linearGradient>
+                    <linearGradient id="dnaGradB" x1="100" y1="8" x2="20" y2="112" gradientUnits="userSpaceOnUse">
+                      <stop offset="0%" stopColor="#34d399" />
+                      <stop offset="50%" stopColor="#60a5fa" />
+                      <stop offset="100%" stopColor="#67e8f9" />
+                    </linearGradient>
+                    <filter id="dnaGlow" x="-40%" y="-40%" width="180%" height="180%">
+                      <feGaussianBlur stdDeviation="3.2" result="blur" />
+                      <feMerge>
+                        <feMergeNode in="blur" />
+                        <feMergeNode in="SourceGraphic" />
+                      </feMerge>
+                    </filter>
+                  </defs>
+                  <g filter="url(#dnaGlow)">
+                    <line x1="40" y1="22" x2="80" y2="22" stroke="#67e8f9" strokeWidth="2.4" strokeOpacity="0.72" strokeLinecap="round" />
+                    <line x1="47" y1="36" x2="73" y2="36" stroke="#34d399" strokeWidth="2.4" strokeOpacity="0.80" strokeLinecap="round" />
+                    <line x1="47" y1="84" x2="73" y2="84" stroke="#60a5fa" strokeWidth="2.4" strokeOpacity="0.80" strokeLinecap="round" />
+                    <line x1="40" y1="98" x2="80" y2="98" stroke="#67e8f9" strokeWidth="2.4" strokeOpacity="0.72" strokeLinecap="round" />
+                    <line x1="51" y1="50" x2="69" y2="50" stroke="#a5f3fc" strokeWidth="2.2" strokeOpacity="0.85" strokeLinecap="round" />
+                    <line x1="51" y1="70" x2="69" y2="70" stroke="#6ee7b7" strokeWidth="2.2" strokeOpacity="0.85" strokeLinecap="round" />
+                    <path d="M34 10 C34 38, 86 42, 86 60 C86 78, 34 82, 34 110" stroke="url(#dnaGradA)" strokeWidth="4.2" strokeLinecap="round" />
+                    <path d="M86 10 C86 38, 34 42, 34 60 C34 78, 86 82, 86 110" stroke="url(#dnaGradB)" strokeWidth="4.2" strokeLinecap="round" />
+                    <circle cx="40" cy="22" r="3.4" fill="#cffafe" />
+                    <circle cx="80" cy="22" r="3.4" fill="#a7f3d0" />
+                    <circle cx="60" cy="60" r="3.8" fill="#ffffff" />
+                    <circle cx="40" cy="98" r="3.4" fill="#bae6fd" />
+                    <circle cx="80" cy="98" r="3.4" fill="#a5f3fc" />
+                  </g>
                 </svg>
               </div>
-              <h3>只属于你自己的生信工作台</h3>
+              <h3 className="chat-empty-title">只属于你自己的飞鱼科研工作台</h3>
             </div>
           )}
           {messages.map((m) => (
