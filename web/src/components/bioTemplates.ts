@@ -1993,8 +1993,8 @@ print(f"Saved: results/phylo_msa_motif.png / .svg | motifs={[(s + 1, e) for s, e
   },
   {
     id: "stacked_bar_taxa",
-    title: "物种组成堆叠柱状图（诺禾云魔方风格 · 门/属相对丰度）",
-    category: "云平台高频图",
+    title: "物种组成堆叠柱状图（Stacked Bar · 门/属相对丰度）",
+    category: "多组学与表观",
     language: "python",
     summary: "扩增子（16S/ITS）/ 宏基因组标配群落组成堆叠图，直观对比分组间 Top 物种占比，双导出可编辑 SVG + 300 dpi PNG。",
     tutorial: [
@@ -2035,7 +2035,7 @@ print("Saved: results/stacked_bar_taxa.png / .svg")
   {
     id: "sankey_taxa_flow",
     title: "物种—代谢通路桑基图（Sankey Flow · 多组学追踪）",
-    category: "云平台高频图",
+    category: "多组学与表观",
     language: "python",
     summary: "展示物种分类层级（Phylum→Genus）到下游代谢通路的流向与权重比例，纯 matplotlib 贝塞尔丝带绘制，导出可编辑 SVG。",
     tutorial: [
@@ -2089,7 +2089,7 @@ print("Saved: results/sankey_taxa_flow.png / .svg")
   {
     id: "radar_multiomics",
     title: "多维指标雷达图（Radar Chart · 分组特征评估）",
-    category: "云平台高频图",
+    category: "富集与降维",
     language: "python",
     summary: "直观比较实验组与对照组在多样性、代谢、免疫、凋亡等多维通路评分上的差异轮廓，导出可编辑 SVG + 300 dpi PNG。",
     tutorial: [
@@ -2124,8 +2124,8 @@ print("Saved: results/radar_multiomics.png / .svg")
   },
   {
     id: "itol_circular_tree",
-    title: "iTOL 风格环形进化树 + 外圈色带与丰度柱（Circular Tree）",
-    category: "云平台高频图",
+    title: "iTOL 环形进化树 + 外圈色带与丰度柱（Circular Tree）",
+    category: "蛋白理化与进化",
     language: "python",
     summary: "结合进化地位、分组色带与外圈相对丰度柱状图的顶刊环形树，可与上方交互式 iTOL 进化树工作台联动，导出可编辑 SVG。",
     tutorial: [

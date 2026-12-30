@@ -1679,7 +1679,7 @@ fig.subplots_adjust(left=0.045, right=0.89, top=0.91, bottom=0.09)
 fig.savefig("results/phylo_msa_motif.png", dpi=300, bbox_inches="tight", facecolor="white")
 fig.savefig("results/phylo_msa_motif.svg", bbox_inches="tight", facecolor="white")
 print(f"Saved: results/phylo_msa_motif.png / .svg | motifs={[(s + 1, e) for s, e in motifs]} | columns={L}")
-`},{id:"stacked_bar_taxa",title:"物种组成堆叠柱状图（诺禾云魔方风格 · 门/属相对丰度）",category:"云平台高频图",language:"python",summary:"扩增子（16S/ITS）/ 宏基因组标配群落组成堆叠图，直观对比分组间 Top 物种占比，双导出可编辑 SVG + 300 dpi PNG。",tutorial:["适用场景：16S/18S/ITS 扩增子、宏基因组、免疫细胞比例、单细胞亚群占比对比。","替换数据：将 samples 与丰度字典改为你的门/属相对丰度表（每列归一化到 100%）。","输出格式：results/stacked_bar_taxa.svg（可编辑矢量）+ results/stacked_bar_taxa.png（300 dpi）。"],code:`import os, numpy as np, matplotlib
+`},{id:"stacked_bar_taxa",title:"物种组成堆叠柱状图（Stacked Bar · 门/属相对丰度）",category:"多组学与表观",language:"python",summary:"扩增子（16S/ITS）/ 宏基因组标配群落组成堆叠图，直观对比分组间 Top 物种占比，双导出可编辑 SVG + 300 dpi PNG。",tutorial:["适用场景：16S/18S/ITS 扩增子、宏基因组、免疫细胞比例、单细胞亚群占比对比。","替换数据：将 samples 与丰度字典改为你的门/属相对丰度表（每列归一化到 100%）。","输出格式：results/stacked_bar_taxa.svg（可编辑矢量）+ results/stacked_bar_taxa.png（300 dpi）。"],code:`import os, numpy as np, matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
@@ -1707,7 +1707,7 @@ plt.tight_layout()
 fig.savefig("results/stacked_bar_taxa.png", dpi=300, facecolor="white")
 fig.savefig("results/stacked_bar_taxa.svg", facecolor="white")
 print("Saved: results/stacked_bar_taxa.png / .svg")
-`},{id:"sankey_taxa_flow",title:"物种—代谢通路桑基图（Sankey Flow · 多组学追踪）",category:"云平台高频图",language:"python",summary:"展示物种分类层级（Phylum→Genus）到下游代谢通路的流向与权重比例，纯 matplotlib 贝塞尔丝带绘制，导出可编辑 SVG。",tutorial:["适用场景：扩增子/宏基因组分类追踪、转录组-代谢组多组学关联流向、基因-GO/KEGG 通路映射。","输出格式：results/sankey_taxa_flow.svg（可编辑矢量）+ results/sankey_taxa_flow.png（300 dpi）。"],code:`import os, matplotlib
+`},{id:"sankey_taxa_flow",title:"物种—代谢通路桑基图（Sankey Flow · 多组学追踪）",category:"多组学与表观",language:"python",summary:"展示物种分类层级（Phylum→Genus）到下游代谢通路的流向与权重比例，纯 matplotlib 贝塞尔丝带绘制，导出可编辑 SVG。",tutorial:["适用场景：扩增子/宏基因组分类追踪、转录组-代谢组多组学关联流向、基因-GO/KEGG 通路映射。","输出格式：results/sankey_taxa_flow.svg（可编辑矢量）+ results/sankey_taxa_flow.png（300 dpi）。"],code:`import os, matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import PathPatch, FancyBboxPatch
@@ -1749,7 +1749,7 @@ plt.tight_layout()
 fig.savefig("results/sankey_taxa_flow.png", dpi=300, facecolor="white")
 fig.savefig("results/sankey_taxa_flow.svg", facecolor="white")
 print("Saved: results/sankey_taxa_flow.png / .svg")
-`},{id:"radar_multiomics",title:"多维指标雷达图（Radar Chart · 分组特征评估）",category:"云平台高频图",language:"python",summary:"直观比较实验组与对照组在多样性、代谢、免疫、凋亡等多维通路评分上的差异轮廓，导出可编辑 SVG + 300 dpi PNG。",tutorial:["适用场景：多通路 ssGSEA/GSVA 活性比较、微生物多样性与功能综合评分、模型多指标基准对比。","输出格式：results/radar_multiomics.svg（可编辑矢量）+ results/radar_multiomics.png（300 dpi）。"],code:`import os, numpy as np, matplotlib
+`},{id:"radar_multiomics",title:"多维指标雷达图（Radar Chart · 分组特征评估）",category:"富集与降维",language:"python",summary:"直观比较实验组与对照组在多样性、代谢、免疫、凋亡等多维通路评分上的差异轮廓，导出可编辑 SVG + 300 dpi PNG。",tutorial:["适用场景：多通路 ssGSEA/GSVA 活性比较、微生物多样性与功能综合评分、模型多指标基准对比。","输出格式：results/radar_multiomics.svg（可编辑矢量）+ results/radar_multiomics.png（300 dpi）。"],code:`import os, numpy as np, matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
@@ -1773,7 +1773,7 @@ plt.tight_layout()
 fig.savefig("results/radar_multiomics.png", dpi=300, facecolor="white")
 fig.savefig("results/radar_multiomics.svg", facecolor="white")
 print("Saved: results/radar_multiomics.png / .svg")
-`},{id:"itol_circular_tree",title:"iTOL 风格环形进化树 + 外圈色带与丰度柱（Circular Tree）",category:"云平台高频图",language:"python",summary:"结合进化地位、分组色带与外圈相对丰度柱状图的顶刊环形树，可与上方交互式 iTOL 进化树工作台联动，导出可编辑 SVG。",tutorial:["适用场景：16S/宏基因组 OTU 代表序列系统发育树、基因家族进化树 + 表达量/丰度外圈注释。","也可直接使用本页上方的「🌳 iTOL 进化树工作台」交互编辑 Newick、配色与导出可直接拖进 https://itol.embl.de/ 的标准注释包。","输出格式：results/itol_circular_tree.svg（可编辑矢量）+ results/itol_circular_tree.png（300 dpi）。"],code:`import os, numpy as np, matplotlib
+`},{id:"itol_circular_tree",title:"iTOL 环形进化树 + 外圈色带与丰度柱（Circular Tree）",category:"蛋白理化与进化",language:"python",summary:"结合进化地位、分组色带与外圈相对丰度柱状图的顶刊环形树，可与上方交互式 iTOL 进化树工作台联动，导出可编辑 SVG。",tutorial:["适用场景：16S/宏基因组 OTU 代表序列系统发育树、基因家族进化树 + 表达量/丰度外圈注释。","也可直接使用本页上方的「🌳 iTOL 进化树工作台」交互编辑 Newick、配色与导出可直接拖进 https://itol.embl.de/ 的标准注释包。","输出格式：results/itol_circular_tree.svg（可编辑矢量）+ results/itol_circular_tree.png（300 dpi）。"],code:`import os, numpy as np, matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
