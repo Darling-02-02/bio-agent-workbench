@@ -2323,11 +2323,32 @@ dialog.marketplace-dialog::backdrop { background: rgba(0,0,0,.48); backdrop-filt
   will-change: transform;
 }
 .biopet-chibi-figure.swap-in {
-  animation: biopet-swap-in 0.28s ease-out both;
+  animation: biopet-swap-in 0.36s ease-out both;
 }
 @keyframes biopet-swap-in {
-  0% { opacity: 0.72; }
-  100% { opacity: 1; }
+  0% { opacity: 0.45; filter: brightness(1.38); }
+  55% { opacity: 1; filter: brightness(1.12); }
+  100% { opacity: 1; filter: brightness(1); }
+}
+/* Anime magical-science costume transformation overlay (zero size jump!) */
+.biopet-morph-fx {
+  position: absolute;
+  inset: -6%;
+  z-index: 4;
+  border-radius: 50%;
+  pointer-events: none;
+  background:
+    radial-gradient(circle, rgba(165, 243, 252, 0.55) 0%, rgba(34, 211, 238, 0.25) 38%, rgba(52, 211, 153, 0.14) 58%, transparent 72%),
+    conic-gradient(from 0deg, transparent 0 18%, rgba(56, 224, 248, 0.65) 26%, transparent 36% 62%, rgba(52, 211, 153, 0.60) 72%, transparent 82% 100%);
+  -webkit-mask: radial-gradient(circle, #000 0 60%, transparent 74%);
+  mask: radial-gradient(circle, #000 0 60%, transparent 74%);
+  mix-blend-mode: screen;
+  animation: biopet-morph-burst 0.52s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@keyframes biopet-morph-burst {
+  0% { opacity: 0; transform: rotate(-40deg) scale(0.76); }
+  32% { opacity: 0.92; transform: rotate(25deg) scale(1.02); }
+  100% { opacity: 0; transform: rotate(115deg) scale(1.18); }
 }
 .biopet-chibi.idle .biopet-chibi-figure { animation: biopet-breathe-sway 3.8s ease-in-out infinite; }
 .biopet-chibi.working .biopet-chibi-figure { animation: biopet-work-bob 1.9s ease-in-out infinite; }

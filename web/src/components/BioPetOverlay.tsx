@@ -789,6 +789,7 @@ export default function BioPetOverlay({ enabled, size, onNavigate, onSendToChat,
             )}
             <div className="biopet-aura" aria-hidden="true" />
             <div key={flying ? "flying" : costume} className="biopet-chibi-figure swap-in">
+              {!flying && <div className="biopet-morph-fx" aria-hidden="true" />}
               {flying ? (
                 <video
                   className="biopet-chibi-video"
