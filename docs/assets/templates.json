@@ -1,1 +1,198 @@
-[]
+[
+  {
+    "id": "volcano",
+    "title": "火山图（Volcano Plot · 差异表达 DEG）",
+    "category": "差异表达",
+    "language": "python",
+    "img": "assets/bio-templates/volcano.png"
+  },
+  {
+    "id": "heatmap",
+    "title": "聚类热图（Clustered Heatmap · Z-score）",
+    "category": "差异表达",
+    "language": "python",
+    "img": "assets/bio-templates/heatmap.png"
+  },
+  {
+    "id": "enrichment_bubble",
+    "title": "GO / KEGG 富集分析气泡图（Enrichment DotPlot）",
+    "category": "富集与降维",
+    "language": "python",
+    "img": "assets/bio-templates/enrichment_bubble.png"
+  },
+  {
+    "id": "pca_ellipse",
+    "title": "PCA 主成分分析图（含 95% 置信椭圆）",
+    "category": "富集与降维",
+    "language": "python",
+    "img": "assets/bio-templates/pca_ellipse.png"
+  },
+  {
+    "id": "scrna_umap_dotplot",
+    "title": "单细胞 UMAP 聚类 + Marker 表达点图（scRNA-seq）",
+    "category": "单细胞与临床",
+    "language": "python",
+    "img": "assets/bio-templates/scrna_umap_dotplot.png"
+  },
+  {
+    "id": "km_survival",
+    "title": "生存分析 Kaplan-Meier 曲线 + Log-rank 检验",
+    "category": "单细胞与临床",
+    "language": "python",
+    "img": "assets/bio-templates/km_survival.png"
+  },
+  {
+    "id": "violin_stats",
+    "title": "箱线 / 小提琴图 + 组间显著性检验（Wilcoxon）",
+    "category": "差异表达",
+    "language": "python",
+    "img": "assets/bio-templates/violin_stats.png"
+  },
+  {
+    "id": "correlation_coexpr",
+    "title": "基因相关性矩阵 & 双基因共表达回归图",
+    "category": "富集与降维",
+    "language": "python",
+    "img": "assets/bio-templates/correlation_coexpr.png"
+  },
+  {
+    "id": "upset_venn",
+    "title": "多组基因交集图（UpSet / 韦恩集合统计）",
+    "category": "基因组与序列",
+    "language": "python",
+    "img": "assets/bio-templates/upset_venn.png"
+  },
+  {
+    "id": "gwas_manhattan",
+    "title": "GWAS 曼哈顿图（Manhattan Plot）",
+    "category": "基因组与序列",
+    "language": "python",
+    "img": "assets/bio-templates/gwas_manhattan.png"
+  },
+  {
+    "id": "gene_structure_motif",
+    "title": "基因结构 & 启动子顺式元件图（TBtools 风格 Track）",
+    "category": "基因组与序列",
+    "language": "python",
+    "img": "assets/bio-templates/gene_structure_motif.png"
+  },
+  {
+    "id": "r_volcano_ggplot",
+    "title": "R 语言火山图模板（ggplot2 / Base R 自适应）",
+    "category": "R 语言生信",
+    "language": "r",
+    "img": "assets/bio-templates/r_volcano_ggplot.png"
+  },
+  {
+    "id": "spatial_transcriptomics",
+    "title": "空间转录组组织切片空间域 + Marker 表达（Visium / Stereo-seq）",
+    "category": "空间与前沿 AI",
+    "language": "python",
+    "img": "assets/bio-templates/spatial_transcriptomics.png"
+  },
+  {
+    "id": "ai_virtual_cell",
+    "title": "AI 虚拟细胞 & 基因扰动响应预测图（scGPT / GEARS / State 风格）",
+    "category": "空间与前沿 AI",
+    "language": "python",
+    "img": "assets/bio-templates/ai_virtual_cell.png"
+  },
+  {
+    "id": "alphafold_pae_plddt",
+    "title": "AI 蛋白结构评估：pLDDT 置信度 + PAE 矩阵（AlphaFold3 / ESMFold）",
+    "category": "空间与前沿 AI",
+    "language": "python",
+    "img": "assets/bio-templates/alphafold_pae_plddt.png"
+  },
+  {
+    "id": "cell_communication",
+    "title": "细胞通讯互作网络 & 配受体气泡图（CellChat / CellPhoneDB 风格）",
+    "category": "单细胞与微环境",
+    "language": "python",
+    "img": "assets/bio-templates/cell_communication.png"
+  },
+  {
+    "id": "pseudotime_velocity",
+    "title": "单细胞拟时序分化轨迹 & 动态基因趋势（Monocle3 / scVelo 风格）",
+    "category": "单细胞与微环境",
+    "language": "python",
+    "img": "assets/bio-templates/pseudotime_velocity.png"
+  },
+  {
+    "id": "tme_infiltration",
+    "title": "肿瘤免疫微环境组分堆叠 + 差异浸润棒棒糖图（TME / CIBERSORT）",
+    "category": "单细胞与微环境",
+    "language": "python",
+    "img": "assets/bio-templates/tme_infiltration.png"
+  },
+  {
+    "id": "multiomics_integration",
+    "title": "多组学整合联合热图（RNA + ATAC 表观 + 代谢通路一致性）",
+    "category": "多组学与表观",
+    "language": "python",
+    "img": "assets/bio-templates/multiomics_integration.png"
+  },
+  {
+    "id": "epigenomics_track",
+    "title": "表观组染色质信号轨 + TSS ± 3kb 富集曲线（ATAC-seq / ChIP-seq）",
+    "category": "多组学与表观",
+    "language": "python",
+    "img": "assets/bio-templates/epigenomics_track.png"
+  },
+  {
+    "id": "pymol-ligand-pocket",
+    "title": "PyMOL 蛋白-配体结合口袋与氢键渲染",
+    "category": "结构生物与对接",
+    "language": "python",
+    "img": "assets/bio-templates/pymol-ligand-pocket.png"
+  },
+  {
+    "id": "vina-docking-affinity",
+    "title": "分子对接结合能与残基互作图（AutoDock Vina）",
+    "category": "结构生物与对接",
+    "language": "python",
+    "img": "assets/bio-templates/vina-docking-affinity.png"
+  },
+  {
+    "id": "protein-hydropathy-domain",
+    "title": "蛋白理化性质、亲疏水曲线（Kyte-Doolittle）与结构域图",
+    "category": "蛋白理化与进化",
+    "language": "python",
+    "img": "assets/bio-templates/protein-hydropathy-domain.png"
+  },
+  {
+    "id": "phylo-msa-motif",
+    "title": "进化树 + 序列保守性 / Motif 结构联合图",
+    "category": "蛋白理化与进化",
+    "language": "python",
+    "img": "assets/bio-templates/phylo-msa-motif.png"
+  },
+  {
+    "id": "stacked_bar_taxa",
+    "title": "物种组成堆叠柱状图（Stacked Bar · 门/属相对丰度）",
+    "category": "多组学与表观",
+    "language": "python",
+    "img": "assets/bio-templates/stacked_bar_taxa.png"
+  },
+  {
+    "id": "sankey_taxa_flow",
+    "title": "物种—代谢通路桑基图（Sankey Flow · 多组学追踪）",
+    "category": "多组学与表观",
+    "language": "python",
+    "img": "assets/bio-templates/sankey_taxa_flow.png"
+  },
+  {
+    "id": "radar_multiomics",
+    "title": "多维指标雷达图（Radar Chart · 分组特征评估）",
+    "category": "富集与降维",
+    "language": "python",
+    "img": "assets/bio-templates/radar_multiomics.png"
+  },
+  {
+    "id": "itol_circular_tree",
+    "title": "iTOL 环形进化树 + 外圈色带与丰度柱（Circular Tree）",
+    "category": "蛋白理化与进化",
+    "language": "python",
+    "img": "assets/bio-templates/itol_circular_tree.png"
+  }
+]
