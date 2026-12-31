@@ -863,8 +863,13 @@ export default function BioPetOverlay({ enabled, size, onNavigate, onSendToChat,
                 </g>
               </svg>
             )}
-            <div key={flying ? "flying" : costume} className="biopet-chibi-figure swap-in">
-              {!flying && <div className="biopet-morph-fx" aria-hidden="true" />}
+            <div
+              key={flying ? "flying" : costume === "default" || costume === "idle_calm_2" ? "idle-group" : costume}
+              className={"biopet-chibi-figure" + (!flying && costume !== "default" && costume !== "idle_calm_2" ? " swap-in" : "")}
+            >
+              {!flying && costume !== "default" && costume !== "idle_calm_2" && (
+                <div className="biopet-morph-fx" aria-hidden="true" />
+              )}
               {flying ? (
                 <video
                   className="biopet-chibi-video"
