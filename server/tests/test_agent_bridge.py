@@ -35,7 +35,7 @@ class BridgeTests(BackendCase):
         self.assertEqual((await self.client.get('/api/bridge/info')).status_code,200)
         self.assertEqual((await self.client.get('/api/bridge/info',headers={'Origin':'https://evil.example'})).status_code,403)
         self.client.headers.pop('Authorization')
-        await self.client.post('/api/auth/demo')
+        await self.client.post("/api/auth/login", json={"email":"isolated@example.test","password":"test-password-123"})
         self.assertEqual((await self.client.get('/api/bridge/info')).status_code,200)
 
     async def test_inbound_and_wait(self):

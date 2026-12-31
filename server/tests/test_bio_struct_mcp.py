@@ -152,10 +152,11 @@ class StructToolsTests(unittest.TestCase):
 
 
 class StructApiTests(BackendCase):
-    async def test_profile_demo_and_auth(self):
+    async def test_profile_validation_and_auth(self):
         result=await self.client.patch('/api/auth/me',json={'name':'  New name  '})
         self.assertEqual(result.status_code,200);self.assertEqual(result.json()['user']['name'],'New name')
-        for payload in ({'email':'a@b.com'},{'new_password':'12345678'},{'name':''},{'name':'x'*61},{'name':None}):
+        self.assertEqual((await self.client.patch('/api/auth/me',json={'email':'updated@example.test'})).status_code,200)
+        for payload in ({'email':'invalid'},{'new_password':'12345678'},{'name':''},{'name':'x'*61},{'name':None}):
             self.assertEqual((await self.client.patch('/api/auth/me',json=payload)).status_code,400)
         self.client.cookies.clear()
         self.assertEqual((await self.client.patch('/api/auth/me',json={'name':'X'})).status_code,401)
@@ -194,7 +195,7 @@ class StructApiTests(BackendCase):
         custom=seed.LEGACY_DEFAULT_PROMPT_BODIES[-1]+'\nMy manual customization'
         self.conn.execute("UPDATE prompts SET body=? WHERE scene='auto' AND key='base'",(custom,));self.conn.commit()
         db.init_db()
-        self.assertIn('bio-struct',self.conn.execute("SELECT body FROM prompts WHERE scene='chat' AND key='base'").fetchone()[0])
+        self.assertEqual(seed.LEGACY_DEFAULT_PROMPT_BODIES[0],self.conn.execute("SELECT body FROM prompts WHERE scene='chat' AND key='base'").fetchone()[0])
         self.assertEqual(self.conn.execute("SELECT body FROM prompts WHERE scene='auto' AND key='base'").fetchone()[0],custom)
 
 class StructAgentIntegrationTests(unittest.TestCase):

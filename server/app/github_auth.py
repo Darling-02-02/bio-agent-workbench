@@ -107,6 +107,8 @@ async def exchange_code(code):
 def upsert_github_user(conn,login,name,email,avatar_url,allow_bootstrap_admin=False):
     if not re.fullmatch(r'[A-Za-z0-9-]{1,39}',str(login)):raise ValueError('Invalid GitHub login')
     email=(email or f'{login.lower()}@users.noreply.github.com').strip().lower()
+    if not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', email):
+        raise ValueError('GitHub email is invalid')
     # Serialize bootstrap promotion and account linking across simultaneous logins.
     conn.execute('BEGIN IMMEDIATE')
     try:
@@ -115,7 +117,7 @@ def upsert_github_user(conn,login,name,email,avatar_url,allow_bootstrap_admin=Fa
         if user and user['github_login'] and user['github_login'].lower()!=login.lower():raise ValueError('此邮箱已关联其他 GitHub 账号')
         if not user:
             salt=secrets.token_hex(16)
-            cur=conn.execute('INSERT INTO users(email,name,password_hash,salt,balance,is_admin,created_at,github_login,avatar_url,auth_provider) VALUES(?,?,?,?,?,0,?,?,?,?)',(email,name or login,db.hash_password(secrets.token_urlsafe(48),salt),salt,10.,db.now(),login,avatar_url or '','github'))
+            cur=conn.execute('INSERT INTO users(email,name,password_hash,salt,balance,is_admin,created_at,github_login,avatar_url,auth_provider) VALUES(?,?,?,?,?,0,?,?,?,?)',(email,name or login,db.hash_password(secrets.token_urlsafe(48),salt),salt,0.,db.now(),login,avatar_url or '','github'))
             uid=cur.lastrowid
         else:uid=user['id']
         conn.execute("UPDATE users SET github_login=?,avatar_url=?,name=CASE WHEN ?<>'' THEN ? ELSE name END WHERE id=?",(login,avatar_url or '',name or '',name or '',uid))

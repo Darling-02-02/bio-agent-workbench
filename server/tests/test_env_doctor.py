@@ -50,7 +50,7 @@ class EnvDoctorTests(unittest.IsolatedAsyncioTestCase):
         db.init_db()
         transport = httpx.ASGITransport(app=main.app, client=("127.0.0.1", 9000))
         async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as c:
-            await c.post("/api/auth/demo")
+            await c.post("/api/auth/register", json={"email":"isolated@example.test","name":"Isolated test user","password":"test-password-123"})
             scan = await c.get("/api/envs/scan", params={"mirror": "ustc"})
             self.assertEqual(scan.status_code, 200)
             self.assertEqual(scan.json()["mirror"]["id"], "ustc")

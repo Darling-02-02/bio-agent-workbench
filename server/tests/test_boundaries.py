@@ -75,7 +75,7 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
         for client in (self.owner, self.other, self.guest):
             self.addAsyncCleanup(client.aclose)
         self.assertTrue((await self.guest.get('/api/health')).json()['ok'])
-        response = await self.owner.post('/api/auth/demo')
+        response = await self.owner.post("/api/auth/register", json={"email":"isolated@example.test","name":"Isolated test user","password":"test-password-123"})
         response.raise_for_status()
         self.owner_id = response.json()['user']['id']
         response = await self.other.post('/api/auth/register', json={'email': 'other@example.test', 'name': 'Other', 'password': 'test password only'})
@@ -84,11 +84,11 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
         response.raise_for_status()
         self.sid = response.json()['session']['id']
 
-    async def test_normal_user_cannot_manage_prompts(self):
-        self.assertEqual((await self.owner.get('/api/admin/prompts')).status_code, 403)
+    async def test_normal_user_can_manage_own_prompts(self):
+        self.assertEqual((await self.owner.get('/api/prompts')).status_code, 200)
         settings = await self.owner.get('/api/settings')
         self.assertEqual(settings.status_code, 200)
-        self.assertNotIn('prompts', settings.json())
+        self.assertTrue(settings.json()['prompts'])
         self.assertEqual((await self.owner.put('/api/settings', json={'default_model': 'bad'})).status_code, 403)
 
     async def test_stream_and_stop_require_run_owner(self):

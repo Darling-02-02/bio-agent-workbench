@@ -29,7 +29,7 @@ class TestImageExportAndPrompts(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.tmp.cleanup)
         for p in reversed(self.patches):
             self.addCleanup(p.stop)
-        await self.client.post("/api/auth/demo")
+        await self.client.post("/api/auth/register", json={"email":"isolated@example.test","name":"Isolated test user","password":"test-password-123"})
         self.sid = (await self.client.post("/api/sessions", json={})).json()["session"]["id"]
 
     def test_all_seven_export_formats(self):

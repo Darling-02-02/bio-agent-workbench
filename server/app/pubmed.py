@@ -105,6 +105,8 @@ async def search_pubmed(query: str, count: int = 5, years: str = "", mode: str =
         raise PubMedError("检索关键词不能为空")
     count = max(1, min(int(count or 5), 20))
     params_common = {"db": "pubmed", "tool": config.PUBMED_TOOL, "email": config.PUBMED_EMAIL}
+    if config.PUBMED_API_KEY:
+        params_common["api_key"] = config.PUBMED_API_KEY
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(40.0, connect=10.0), follow_redirects=True) as client:
             r = await client.get(

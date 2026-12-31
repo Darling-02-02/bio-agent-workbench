@@ -106,7 +106,10 @@ code { font-family: var(--mono); font-size: 0.92em; background: rgba(255,255,255
 /* common */
 .page { max-width: 1500px; margin: 0 auto; padding-bottom: 20px; }
 .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
-.page-head h2 { margin: 0 0 2px; font-size: 18px; }
+.page-head h2 { margin: 0 0 2px; font-size: 18px; white-space: nowrap; }
+.page-head > :first-child { flex-shrink: 0; }
+.page-head > .row { min-width: 0; }
+.page-head > .row .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .page-head p { margin: 0; }
 .head-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .muted { color: var(--dim); }
@@ -288,7 +291,6 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .bit-layout { display: grid; grid-template-columns: minmax(300px, 0.8fr) minmax(0, 1.4fr); gap: 10px; align-items: start; }
 .balance-card .big { font-size: 32px; font-weight: 800; color: var(--accent); letter-spacing: .5px; margin-top: 2px; }
 .balance-card .big small { font-size: 12px; color: var(--dim); font-weight: 500; }
-.usage-bars { margin-top: 14px; }
 .bar-row { margin: 7px 0; }
 .bar-top { display: flex; justify-content: space-between; font-size: 11px; color: var(--dim); margin-bottom: 2px; }
 .bar { height: 6px; background: var(--panel2); border: 1px solid var(--line2); border-radius: 4px; overflow: hidden; }
@@ -1579,6 +1581,8 @@ details[open]>summary { margin-bottom:16px; }
   white-space: nowrap;
   min-width: 0;
 }
+.drawer-bar > .row { flex-shrink: 0; }
+.drawer-bar .btn { white-space: nowrap; }
 .drawer-filter {
   width: 100%;
   font-size: 12px;
@@ -2106,53 +2110,11 @@ dialog.marketplace-dialog::backdrop { background: rgba(0,0,0,.48); backdrop-filt
 .marketplace-upload-preview { max-width: min(240px, 100%); max-height: 140px; object-fit: contain; border-radius: 8px; }
 @media (max-width: 1000px) { .marketplace-grid { grid-template-columns: minmax(0, 1fr); } .marketplace-filter-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 @media (max-width: 600px) { .marketplace-filter-row, .marketplace-form .form-grid { grid-template-columns: minmax(0, 1fr); } dialog.marketplace-dialog { padding: 16px; } }
-
-/* ---- biologist night lab wallpaper theme ---- */
-[data-theme="biologist"] {
-  color-scheme: dark;
-  --bg: #040b17;
-  --panel: rgba(6, 19, 36, var(--custom-alpha, 0.84));
-  --panel2: rgba(8, 25, 46, var(--custom-alpha-strong, 0.90));
-  --panel3: rgba(8, 24, 44, 0.97);
-  --line: rgba(56, 189, 248, 0.36);
-  --line2: rgba(148, 213, 255, 0.22);
-  --text: #edf8ff;
-  --dim: #a9cbe2;
-  --accent: #38bdf8;
-  --accent2: #34d399;
-  --accent-soft: rgba(56, 189, 248, 0.16);
-  --ok: #34d399;
-  --warn: #fcd34d;
-  --bad: #fda4af;
-  --code-bg: rgba(3, 11, 22, 0.94);
-  --code-text: #dff6ff;
-  --shadow-sm: 0 6px 20px rgba(0, 6, 14, 0.55);
-  --shadow-md: 0 18px 46px rgba(0, 6, 14, 0.72);
-}
-[data-theme="biologist"] body {
-  background-color: #040b17;
-  background-image: none;
-  position: relative;
-}
-[data-theme="biologist"] body::before {
-  content: "";
-  position: fixed;
-  inset: -28px;
-  z-index: -1;
-  pointer-events: none;
-  background-image: url("/themes/biologist-lab.jpg");
-  background-size: cover;
-  background-position: center 22%;
-  background-repeat: no-repeat;
-  filter: none;
-  transition: filter 120ms ease;
-}
-/* Fully transparent canvas behind floating frosted cards */
-[data-theme="biologist"] .messages,
+[data-theme="genome"] .messages,
+[data-theme="genome"] .chat-main,
+[data-theme="genome"] .app,
 [data-theme="custom"] .messages,
-[data-theme="biologist"] .chat-main,
 [data-theme="custom"] .chat-main,
-[data-theme="biologist"] .app,
 [data-theme="custom"] .app {
   background: transparent !important;
 }
@@ -2193,28 +2155,22 @@ dialog.marketplace-dialog::backdrop { background: rgba(0,0,0,.48); backdrop-filt
 .session-ctx-menu .ctx-menu-item.danger:hover {
   background: rgba(220, 38, 38, 0.10);
 }
-[data-theme="biologist"] .session-ctx-menu,
 [data-appearance="night"] .session-ctx-menu {
   background: rgba(8, 24, 44, 0.88);
   border-color: rgba(103, 232, 249, 0.28);
   box-shadow: 0 14px 36px rgba(2, 8, 20, 0.56);
 }
-[data-theme="biologist"] .session-ctx-menu .ctx-menu-item,
 [data-appearance="night"] .session-ctx-menu .ctx-menu-item {
   color: #e2e8f0;
 }
-[data-theme="biologist"] .session-ctx-menu .ctx-menu-item:hover,
 [data-appearance="night"] .session-ctx-menu .ctx-menu-item:hover {
   background: rgba(56, 189, 248, 0.18);
 }
-[data-theme="biologist"] .session-ctx-menu .ctx-menu-item.danger,
 [data-appearance="night"] .session-ctx-menu .ctx-menu-item.danger {
   color: #fb7185;
 }
 /* Bare luminous DNA hero on empty chat — zero card box behind it */
 .chat-empty-bare,
-[data-theme="biologist"] .chat-empty-bare,
-[data-theme="biologist"][data-appearance="day"] .chat-empty-bare,
 [data-theme="custom"] .chat-empty-bare,
 [data-theme="custom"][data-appearance="night"] .chat-empty-bare {
   background: transparent !important;
@@ -2254,70 +2210,6 @@ dialog.marketplace-dialog::backdrop { background: rgba(0,0,0,.48); backdrop-filt
   0%, 100% { transform: translateY(0px) scale(1); }
   50% { transform: translateY(-7px) scale(1.03); }
 }
-[data-theme="biologist"] .topbar,
-[data-theme="biologist"] .navigation-rail,
-[data-theme="biologist"] .statusbar,
-[data-theme="biologist"] .session-side,
-[data-theme="biologist"] .chat-head,
-[data-theme="biologist"] .composer,
-[data-theme="biologist"] .page-head,
-[data-theme="biologist"] .chat-empty,
-[data-theme="biologist"] .card,
-[data-theme="biologist"] .stat-card,
-[data-theme="biologist"] .msg .bubble,
-[data-theme="biologist"] .skill-row,
-[data-theme="biologist"] .session-item,
-[data-theme="biologist"] .prompt-item,
-[data-theme="biologist"] .banner,
-[data-theme="biologist"] .boot-card,
-[data-theme="biologist"] .skill-pop,
-[data-theme="biologist"] .theme-pop {
-  backdrop-filter: blur(max(10px, var(--custom-blur, 6px))) saturate(140%);
-  -webkit-backdrop-filter: blur(max(10px, var(--custom-blur, 6px))) saturate(140%);
-}
-[data-theme="biologist"] .page-head,
-[data-theme="biologist"] .card,
-[data-theme="biologist"] .msg .bubble,
-[data-theme="biologist"] .skill-row,
-[data-theme="biologist"] .session-item,
-[data-theme="biologist"] .prompt-item,
-[data-theme="biologist"] .banner,
-[data-theme="biologist"] .boot-card {
-  background: rgba(6, 21, 38, 0.72);
-  border: 1px solid rgba(103, 232, 249, 0.20);
-  box-shadow: 0 10px 30px rgba(2, 10, 22, 0.42), inset 0 1px 0 rgba(186, 230, 253, 0.08);
-  border-radius: 14px;
-}
-/* Harmonized dark-lab 「＋ 新建对话」 & session list cards */
-[data-theme="biologist"] .session-side .side-head .btn.primary {
-  width: 100%;
-  border-radius: 12px;
-  padding: 10px 14px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  background: linear-gradient(135deg, rgba(14, 165, 233, 0.92), rgba(16, 185, 129, 0.88));
-  border: 1px solid rgba(103, 232, 249, 0.45);
-  box-shadow: 0 6px 20px rgba(14, 165, 233, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.28);
-}
-[data-theme="biologist"] .session-side .side-head .btn.primary:hover {
-  filter: brightness(1.08);
-  box-shadow: 0 8px 26px rgba(34, 211, 238, 0.38);
-}
-[data-theme="biologist"] .session-item {
-  border-radius: 12px;
-  margin-bottom: 6px;
-  padding: 10px 12px;
-  transition: transform 140ms ease, border-color 140ms ease, background 140ms ease;
-}
-[data-theme="biologist"] .session-item:hover {
-  background: rgba(12, 38, 66, 0.82);
-  border-color: rgba(103, 232, 249, 0.38);
-}
-[data-theme="biologist"] .session-item.active {
-  background: linear-gradient(90deg, rgba(14, 116, 144, 0.38), rgba(8, 28, 50, 0.84));
-  border-color: rgba(103, 232, 249, 0.56);
-  box-shadow: inset 3px 0 0 #38bdf8, 0 6px 18px rgba(2, 12, 28, 0.36);
-}
 /* Airier left navigation rail spacing */
 .navigation-rail .nav-item,
 .nav .nav-item {
@@ -2325,126 +2217,8 @@ dialog.marketplace-dialog::backdrop { background: rgba(0,0,0,.48); backdrop-filt
   padding-bottom: 10px;
   margin-bottom: 4px;
 }
-[data-theme="biologist"] .btn:not(.primary):not(.danger),
-[data-theme="biologist"] .chip,
-[data-theme="biologist"] .chip-btn,
-[data-theme="biologist"] .balance-pill,
-[data-theme="biologist"] .user-pill {
-  background: rgba(10, 30, 50, 0.84);
-  border-color: rgba(140, 218, 255, 0.26);
-  color: var(--text);
-}
-[data-theme="biologist"] .btn.active,
-[data-theme="biologist"] .chip-btn.on {
-  background: rgba(56, 189, 248, 0.22);
-  border-color: var(--accent);
-  color: #bae6fd;
-}
-[data-theme="biologist"] .msg.user .bubble {
-  background: rgba(14, 52, 74, var(--custom-alpha-strong, 0.90));
-  border-color: rgba(52, 211, 153, 0.40);
-}
-[data-theme="biologist"] input,
-[data-theme="biologist"] select,
-[data-theme="biologist"] textarea {
-  background: rgba(6, 18, 30, 0.92);
-  border-color: rgba(140, 218, 255, 0.28);
-  color: var(--text);
-}
-[data-theme="biologist"] .btn.primary,
-[data-theme="biologist"] .btn.primary:hover:not(:disabled) {
-  color: #031521;
-  background: linear-gradient(135deg, #38bdf8, #34d399);
-  border-color: #38bdf8;
-}
-[data-theme="biologist"] .toast { background: rgba(9, 25, 42, 0.96); color: var(--text); }
 
-/* ---- biologist theme: DAY adaptive glassmorphism ---- */
-[data-theme="biologist"][data-appearance="day"] {
-  color-scheme: light;
-  --bg: #eef7fc;
-  --panel: rgba(248, 252, 255, var(--custom-alpha, 0.86));
-  --panel2: rgba(255, 255, 255, var(--custom-alpha-strong, 0.92));
-  --panel3: rgba(255, 255, 255, 0.97);
-  --line: rgba(14, 116, 144, 0.30);
-  --line2: rgba(15, 42, 72, 0.16);
-  --text: #0b1c2e;
-  --dim: #33506b;
-  --accent: #0284c7;
-  --accent2: #059669;
-  --accent-soft: rgba(2, 132, 199, 0.12);
-  --ok: #047857;
-  --warn: #a16207;
-  --bad: #be123c;
-  --code-bg: rgba(10, 22, 38, 0.94);
-  --code-text: #eaf6ff;
-  --shadow-sm: 0 4px 16px rgba(10, 38, 66, 0.10);
-  --shadow-md: 0 14px 36px rgba(10, 38, 66, 0.18);
-}
-[data-theme="biologist"][data-appearance="day"] body {
-  background-color: #dceef8;
-}
-[data-theme="biologist"][data-appearance="day"] body::before {
-  background-image:
-    linear-gradient(180deg, rgba(242, 250, 255, 0.72), rgba(226, 242, 252, 0.80)),
-    url("/themes/biologist-lab.jpg");
-  filter: blur(var(--custom-blur, 6px)) saturate(105%) brightness(1.06);
-}
-[data-theme="biologist"][data-appearance="day"] .page-head,
-[data-theme="biologist"][data-appearance="day"] .chat-empty,
-[data-theme="biologist"][data-appearance="day"] .card,
-[data-theme="biologist"][data-appearance="day"] .msg .bubble,
-[data-theme="biologist"][data-appearance="day"] .skill-row,
-[data-theme="biologist"][data-appearance="day"] .session-item,
-[data-theme="biologist"][data-appearance="day"] .prompt-item,
-[data-theme="biologist"][data-appearance="day"] .banner,
-[data-theme="biologist"][data-appearance="day"] .boot-card {
-  background: var(--panel);
-  border-color: rgba(14, 116, 144, 0.22);
-}
-[data-theme="biologist"][data-appearance="day"] .btn:not(.primary):not(.danger),
-[data-theme="biologist"][data-appearance="day"] .chip,
-[data-theme="biologist"][data-appearance="day"] .chip-btn,
-[data-theme="biologist"][data-appearance="day"] .balance-pill,
-[data-theme="biologist"][data-appearance="day"] .user-pill {
-  background: rgba(255, 255, 255, 0.88);
-  border-color: rgba(15, 42, 72, 0.18);
-  color: var(--text);
-}
-[data-theme="biologist"][data-appearance="day"] .btn.active,
-[data-theme="biologist"][data-appearance="day"] .chip-btn.on {
-  background: rgba(2, 132, 199, 0.14);
-  border-color: var(--accent);
-  color: #0369a1;
-}
-[data-theme="biologist"][data-appearance="day"] .msg.user .bubble {
-  background: rgba(224, 244, 255, var(--custom-alpha-strong, 0.92));
-  border-color: rgba(2, 132, 199, 0.30);
-}
-[data-theme="biologist"][data-appearance="day"] input,
-[data-theme="biologist"][data-appearance="day"] select,
-[data-theme="biologist"][data-appearance="day"] textarea {
-  background: rgba(255, 255, 255, 0.94);
-  border-color: rgba(15, 42, 72, 0.20);
-  color: var(--text);
-}
-[data-theme="biologist"][data-appearance="day"] .btn.primary,
-[data-theme="biologist"][data-appearance="day"] .btn.primary:hover:not(:disabled) {
-  color: #ffffff;
-  background: linear-gradient(135deg, #0284c7, #059669);
-  border-color: #0284c7;
-}
-[data-theme="biologist"][data-appearance="day"] .toast {
-  background: rgba(255, 255, 255, 0.96);
-  color: var(--text);
-}
-[data-theme="biologist"][data-appearance="day"] .biopet-bio-badge {
-  background: rgba(255, 255, 255, 0.92);
-  color: #0369a1;
-  border-color: rgba(2, 132, 199, 0.45);
-}
-
-/* ---- BioPet: biologist workbench desktop pet ---- */
+/* ---- BioPet desktop pet ---- */
 .biopet-layer {
   position: fixed;
   inset: 0;
@@ -2981,43 +2755,43 @@ dialog.marketplace-dialog::backdrop { background: rgba(0,0,0,.48); backdrop-filt
 }
 
 /* Shell glass stays independent of the content-card opacity control. */
-:is([data-theme="custom"], [data-theme="biologist"]) {
+:is([data-theme="custom"], [data-theme="genome"]) {
   --shell-glass: rgba(255, 255, 255, 0.26);
   --shell-detail: rgba(255, 255, 255, 0.22);
   --shell-hover: rgba(255, 255, 255, 0.38);
   --shell-active: rgba(196, 226, 250, 0.36);
   --shell-border: rgba(29, 84, 125, 0.20);
 }
-:is([data-theme="custom"], [data-theme="biologist"])[data-appearance="night"] {
+:is([data-theme="custom"], [data-theme="genome"])[data-appearance="night"] {
   --shell-glass: rgba(6, 20, 38, 0.36);
   --shell-detail: rgba(6, 20, 38, 0.34);
   --shell-hover: rgba(10, 36, 57, 0.46);
   --shell-active: rgba(10, 65, 85, 0.48);
   --shell-border: rgba(140, 218, 255, 0.24);
 }
-:is([data-theme="custom"], [data-theme="biologist"]) :is(.navigation-rail, .session-side, .chat-head) {
+:is([data-theme="custom"], [data-theme="genome"]) :is(.navigation-rail, .session-side, .chat-head) {
   background: var(--shell-glass);
   border-color: var(--shell-border);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
 }
-:is([data-theme="custom"], [data-theme="biologist"]) :is(.side-head, .side-foot, .session-item) {
+:is([data-theme="custom"], [data-theme="genome"]) :is(.side-head, .side-foot, .session-item) {
   background: var(--shell-detail);
   border-color: var(--shell-border);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   box-shadow: none;
 }
-:is([data-theme="custom"], [data-theme="biologist"]) .session-item:hover {
+:is([data-theme="custom"], [data-theme="genome"]) .session-item:hover {
   background: var(--shell-hover);
   border-color: var(--accent);
 }
-:is([data-theme="custom"], [data-theme="biologist"]) .session-item.active {
+:is([data-theme="custom"], [data-theme="genome"]) .session-item.active {
   background: var(--shell-active);
   border-color: var(--accent);
   box-shadow: inset 3px 0 0 var(--accent);
 }
-:is([data-theme="custom"], [data-theme="biologist"]) .session-side .side-head .btn.primary {
+:is([data-theme="custom"], [data-theme="genome"]) .session-side .side-head .btn.primary {
   color: var(--text);
   background: var(--shell-active);
   border: 1px solid var(--shell-border);
@@ -3025,7 +2799,7 @@ dialog.marketplace-dialog::backdrop { background: rgba(0,0,0,.48); backdrop-filt
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
 }
-:is([data-theme="custom"], [data-theme="biologist"]) .session-side .side-head .btn.primary:hover {
+:is([data-theme="custom"], [data-theme="genome"]) .session-side .side-head .btn.primary:hover {
   background: var(--shell-hover);
   border-color: var(--accent);
   box-shadow: none;
@@ -3091,16 +2865,16 @@ dialog.marketplace-dialog::backdrop { background: rgba(0,0,0,.48); backdrop-filt
 }
 .theme-pop .wallpaper-presets { display: grid; gap: 6px; }
 .theme-pop .wallpaper-presets .btn { min-width: 0; width: 100%; }
-:is([data-theme="custom"], [data-theme="biologist"]) .topbar {
+[data-theme="custom"] .topbar {
   background: var(--shell-glass);
   border-color: var(--shell-border);
 }
-:is([data-theme="custom"], [data-theme="biologist"]) .topbar :is(.balance-pill, .user-pill, .theme-select, .dn-btn, .theme-cfg-btn) {
+[data-theme="custom"] .topbar :is(.balance-pill, .user-pill, .theme-select, .dn-btn, .theme-cfg-btn) {
   color: var(--text);
   background: var(--shell-detail);
   border: 1px solid var(--shell-border);
 }
-:is([data-theme="custom"], [data-theme="biologist"]) .topbar :is(button:hover, button.active) {
+[data-theme="custom"] .topbar :is(button:hover, button.active) {
   color: var(--text);
   background: var(--shell-active);
   border-color: var(--accent);

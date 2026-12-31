@@ -270,9 +270,10 @@ async def _run_chat(
     saved_model = model
     try:
         scene = "auto" if auto else "chat"
-        prompt_rows = conn.execute("SELECT * FROM prompts WHERE scene=? ORDER BY id", (scene,)).fetchall()
+        db.ensure_user_prompts(conn, user_id)
+        prompt_rows = conn.execute("SELECT * FROM prompts WHERE user_id=? AND scene=? ORDER BY id", (user_id, scene)).fetchall()
         if not prompt_rows:
-            prompt_rows = conn.execute("SELECT * FROM prompts WHERE scene='chat' ORDER BY id").fetchall()
+            prompt_rows = conn.execute("SELECT * FROM prompts WHERE user_id=? AND scene='chat' ORDER BY id", (user_id,)).fetchall()
         system_parts = [r["body"] for r in prompt_rows if r["body"].strip()]
         if skill_ids:
             placeholders = ",".join("?" for _ in skill_ids)
@@ -655,11 +656,6 @@ def _set_cookie(response: Response, token: str):
     response.set_cookie(key=auth.COOKIE_NAME, value=token, httponly=True, samesite="lax", max_age=30 * 24 * 3600, path="/")
 
 
-@app.post("/api/auth/demo")
-def auth_demo_removed():
-    raise HTTPException(status_code=410, detail="演示账号已禁用，请注册或登录个人账号")
-
-
 @app.post("/api/auth/login")
 def auth_login(response: Response, payload: dict = Body(...), conn=Depends(get_conn)):
     email = str(payload.get("email", "")).strip().lower()
@@ -909,10 +905,10 @@ def get_settings(user=Depends(auth.current_user), conn=Depends(get_conn)):
             "default_model": db.get_setting(conn, "default_model", "dsh"),
             "default_compute": db.get_setting(conn, "default_compute", "local"),
             "pubmed_email": db.get_setting(conn, "pubmed_email", config.PUBMED_EMAIL),
+            "pubmed_api_key_set": "1" if config.PUBMED_API_KEY else "",
         }
-    if not user["is_admin"]:
-        return {"ok": True, "settings": settings, "system": _system_info()}
-    prompts = conn.execute("SELECT id,scene,key,label,body,updated_at FROM prompts ORDER BY scene,id").fetchall()
+    db.ensure_user_prompts(conn, user["id"])
+    prompts = conn.execute("SELECT id,scene,key,label,body,updated_at FROM prompts WHERE user_id=? ORDER BY scene,id", (user["id"],)).fetchall()
     return {
         "ok": True,
         "settings": settings,
@@ -932,40 +928,43 @@ def put_settings(payload: dict = Body(...), user=Depends(auth.current_user), con
     return {"ok": True}
 
 
+@app.get("/api/prompts")
 @app.get("/api/admin/prompts")
 def list_prompts(user=Depends(auth.current_user), conn=Depends(get_conn)):
-    auth.require_admin(user)
-    rows = conn.execute("SELECT id,scene,key,label,body,updated_at FROM prompts ORDER BY scene,id").fetchall()
+    db.ensure_user_prompts(conn, user["id"])
+    rows = conn.execute("SELECT id,scene,key,label,body,updated_at FROM prompts WHERE user_id=? ORDER BY scene,id", (user["id"],)).fetchall()
     return {"ok": True, "prompts": [dict(r) for r in rows]}
 
 
+@app.post("/api/prompts")
 @app.post("/api/admin/prompts")
 def create_prompt(payload: dict = Body(...), user=Depends(auth.current_user), conn=Depends(get_conn)):
-    auth.require_admin(user)
+    db.ensure_user_prompts(conn, user["id"])
     scene = str(payload.get("scene", "chat"))
     key = str(payload.get("key", "custom-" + secrets.token_hex(3)))
     label = str(payload.get("label", "自定义提示词"))
     body = str(payload.get("body", ""))
     try:
-        conn.execute("INSERT INTO prompts(scene,key,label,body,updated_at) VALUES(?,?,?,?,?)", (scene, key, label, body, db.now()))
+        conn.execute("INSERT INTO prompts(user_id,scene,key,label,body,updated_at) VALUES(?,?,?,?,?,?)", (user["id"], scene, key, label, body, db.now()))
         conn.commit()
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"创建失败: {e}")
-    row = conn.execute("SELECT id,scene,key,label,body,updated_at FROM prompts WHERE scene=? AND key=?", (scene, key)).fetchone()
+    row = conn.execute("SELECT id,scene,key,label,body,updated_at FROM prompts WHERE user_id=? AND scene=? AND key=?", (user["id"], scene, key)).fetchone()
     return {"ok": True, "prompt": dict(row)}
 
 
+@app.put("/api/prompts/{prompt_id}")
 @app.put("/api/admin/prompts/{prompt_id}")
 def update_prompt(prompt_id: int, payload: dict = Body(...), user=Depends(auth.current_user), conn=Depends(get_conn)):
-    auth.require_admin(user)
-    row = conn.execute("SELECT * FROM prompts WHERE id=?", (prompt_id,)).fetchone()
+    db.ensure_user_prompts(conn, user["id"])
+    row = conn.execute("SELECT * FROM prompts WHERE id=? AND user_id=?", (prompt_id, user["id"])).fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="提示词不存在")
     label = str(payload.get("label", row["label"]))
     body = str(payload.get("body", row["body"]))
-    conn.execute("UPDATE prompts SET label=?, body=?, updated_at=? WHERE id=?", (label, body, db.now(), prompt_id))
+    conn.execute("UPDATE prompts SET label=?, body=?, updated_at=? WHERE id=? AND user_id=?", (label, body, db.now(), prompt_id, user["id"]))
     conn.commit()
-    row = conn.execute("SELECT id,scene,key,label,body,updated_at FROM prompts WHERE id=?", (prompt_id,)).fetchone()
+    row = conn.execute("SELECT id,scene,key,label,body,updated_at FROM prompts WHERE id=? AND user_id=?", (prompt_id, user["id"])).fetchone()
     return {"ok": True, "prompt": dict(row)}
 
 
@@ -2364,7 +2363,7 @@ async def lit_scan(payload: dict = Body(...), user=Depends(auth.current_user), c
     bl_key = f"ref_blacklist_u{user['id']}"
     bl_text = str(payload.get("blacklist_text") if "blacklist_text" in payload else db.get_setting(conn, bl_key, ""))
     bl_lines = [x.strip() for x in bl_text.splitlines() if x.strip()]
-    contact = db.get_setting(conn, "pubmed_email", "bio-agent-workbench@local")
+    contact = db.get_setting(conn, "pubmed_email", config.PUBMED_EMAIL)
     return await ref_scanner.scan_references(
         raw_text=raw_text,
         items=items,

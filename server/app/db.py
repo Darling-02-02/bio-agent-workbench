@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import config, skill_library
-from .seed import LEGACY_DEFAULT_PROMPT_BODIES, LEGACY_DEFAULT_PROMPT_PREFIXES, SEED_PROMPTS
+from .seed import SEED_PROMPTS
 
 
 def now() -> str:
@@ -70,7 +70,7 @@ CREATE TABLE IF NOT EXISTS users (
   name TEXT NOT NULL,
   password_hash TEXT NOT NULL,
   salt TEXT NOT NULL,
-  balance REAL NOT NULL DEFAULT 10.0,
+  balance REAL NOT NULL DEFAULT 0.0,
   is_admin INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
@@ -200,12 +200,13 @@ CREATE TABLE IF NOT EXISTS bit_ledger (
 );
 CREATE TABLE IF NOT EXISTS prompts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER,
   scene TEXT NOT NULL,
   key TEXT NOT NULL,
   label TEXT NOT NULL,
   body TEXT NOT NULL,
   updated_at TEXT NOT NULL,
-  UNIQUE(scene, key)
+  UNIQUE(user_id, scene, key)
 );
 CREATE TABLE IF NOT EXISTS literature_projects (
   id TEXT PRIMARY KEY,
@@ -291,9 +292,10 @@ def create_user(conn: sqlite3.Connection, email: str, name: str, password: str, 
     salt = secrets.token_hex(16)
     cur = conn.execute(
         "INSERT INTO users(email, name, password_hash, salt, balance, is_admin, created_at) VALUES(?,?,?,?,?,?,?)",
-        (email.lower(), name, hash_password(password, salt), salt, 10.0, 1 if is_admin else 0, now()),
+        (email.lower(), name, hash_password(password, salt), salt, 0.0, 1 if is_admin else 0, now()),
     )
     conn.commit()
+    ensure_user_prompts(conn, cur.lastrowid)
     return conn.execute("SELECT * FROM users WHERE id=?", (cur.lastrowid,)).fetchone()
 
 
@@ -324,6 +326,17 @@ def init_db() -> None:
     config.UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
     conn = connect()
     conn.executescript(SCHEMA)
+    # Preserve legacy IDs and bodies, but retire the global uniqueness constraint.
+    if 'user_id' not in {r['name'] for r in conn.execute('PRAGMA table_info(prompts)')}:
+        conn.execute('ALTER TABLE prompts ADD COLUMN user_id INTEGER')
+        conn.execute('ALTER TABLE prompts RENAME TO prompts_legacy')
+        conn.execute('''CREATE TABLE prompts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER,
+            scene TEXT NOT NULL, key TEXT NOT NULL, label TEXT NOT NULL,
+            body TEXT NOT NULL, updated_at TEXT NOT NULL,
+            UNIQUE(user_id, scene, key))''')
+        conn.execute('INSERT INTO prompts SELECT id,user_id,scene,key,label,body,updated_at FROM prompts_legacy')
+        conn.execute('DROP TABLE prompts_legacy')
     for column, default in [('github_login', "''"), ('avatar_url', "''"), ('auth_provider', "'local'")]:
         if column not in {r['name'] for r in conn.execute('PRAGMA table_info(users)')}:
             conn.execute(f"ALTER TABLE users ADD COLUMN {column} TEXT NOT NULL DEFAULT {default}")
@@ -363,31 +376,20 @@ def init_db() -> None:
         conn.commit()
     # skills: the bundled bioinformatics library (2436 skills, all included)
     skill_library.sync(conn)
-    # prompts (seed new DBs and gently upgrade untouched legacy default prompts)
-    if not conn.execute("SELECT 1 FROM prompts LIMIT 1").fetchone():
-        for p in SEED_PROMPTS:
-            conn.execute(
-                "INSERT INTO prompts(scene,key,label,body,updated_at) VALUES(?,?,?,?,?)",
-                (p["scene"], p["key"], p["label"], p["body"], now()),
-            )
-    else:
-        for p in SEED_PROMPTS:
-            existing = conn.execute(
-                "SELECT id, body FROM prompts WHERE scene=? AND key=?",
-                (p["scene"], p["key"]),
-            ).fetchone()
-            if existing is None:
-                conn.execute(
-                    "INSERT INTO prompts(scene,key,label,body,updated_at) VALUES(?,?,?,?,?)",
-                    (p["scene"], p["key"], p["label"], p["body"], now()),
-                )
-            elif existing["body"].strip() in {b.strip() for b in LEGACY_DEFAULT_PROMPT_BODIES} or existing["body"].strip() in {b.strip() for b in LEGACY_DEFAULT_PROMPT_PREFIXES}:
-                conn.execute(
-                    "UPDATE prompts SET label=?, body=?, updated_at=? WHERE id=?",
-                    (p["label"], p["body"], now(), existing["id"]),
-                )
+    # Historical global rows remain unowned and are never injected into chat.
+    for user in conn.execute('SELECT id FROM users').fetchall():
+        ensure_user_prompts(conn, user['id'])
     conn.commit()
     conn.close()
+
+
+def ensure_user_prompts(conn: sqlite3.Connection, user_id: int) -> None:
+    for p in SEED_PROMPTS:
+        conn.execute(
+            "INSERT OR IGNORE INTO prompts(user_id,scene,key,label,body,updated_at) VALUES(?,?,?,?,?,?)",
+            (user_id, p['scene'], p['key'], p['label'], p['body'], now()),
+        )
+    conn.commit()
 
 
 def get_setting(conn: sqlite3.Connection, key: str, default: str = "") -> str:

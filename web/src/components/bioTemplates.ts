@@ -34,16 +34,21 @@ export function buildRefPlotCodePrompt(opts: {
   dataFile?: string;
   note?: string;
 }): string {
-  const langLabel = opts.language === "r" ? "R（ggplot2 / ComplexHeatmap / patchwork）" : "Python（matplotlib / seaborn / scipy / pandas）";
+  const languageHint = opts.language ? `当前语言意向：${opts.language === "r" ? "R" : "Python"}，仍需确认。` : "尚未选择语言，请让我选择 Python 或 R。";
   const imgLine = opts.rawUrl ? `\n\n![用户参考图](${opts.rawUrl})` : "";
   const dataLine = opts.dataFile?.trim()
-    ? `- 实际数据文件：\`${opts.dataFile.trim()}\`（请直接读取该工作区数据文件绘图）`
-    : "- 实际数据文件：暂未指定，请先生成与参考图数据结构一致的高仿真生信模拟数据跑通代码，并在脚本顶部保留清晰的 `DATA_FILE = \"\"` 替换入口。";
+    ? `- 实际数据文件：\`${opts.dataFile.trim()}\`（先确认路径与列映射，再读取绘图）`
+    : "- 实际数据文件：暂未指定，请先询问数据路径或上传文件；只有我明确同意后才使用标记清楚的模拟数据。";
   const extraLine = opts.note?.trim() ? `\n- 额外复现要求：${opts.note.trim()}` : "";
   return [
-    `请参考我上传的生信图表（工作区相对路径：\`${opts.relPath}\`），用 **${langLabel}** 编写可复现的生信绘图代码，1:1 复现其图表类型、版面布局、坐标轴刻度、统计检验标注、配色方案与图例样式。${imgLine}`,
+    `请参考我上传的生信图表（工作区相对路径：\`${opts.relPath}\`），在确认以下选项后编写可复现的生信绘图代码，1:1 复现其图表类型、版面布局、坐标轴刻度、统计检验标注、配色方案与图例样式。${imgLine}`,
     "",
-    "### 第一步：先锁定参考图的精确视觉规格（未锁定前不要写代码）",
+    "### 第一步：先交互确认（收到我的回答前不要写代码或执行）",
+    `- **语言与包**：${languageHint} 简洁说明 Python / R 对应的核心包，让我选择。`,
+    "- **数据与阈值**：确认数据路径、列映射、统计检验、显著性阈值及多重校正方法；无法从图中确定的参数请询问，不要猜测。",
+    "- **配色与输出**：确认沿用参考图配色或自定义颜色，以及 300 dpi PNG + 可编辑 SVG。",
+    "",
+    "### 第二步：确认后锁定参考图的精确视觉规格",
     "- 逐项写出：画布长宽比与留白、子图网格与对齐方式、每个元素的十六进制配色、坐标轴范围/刻度/方向、边框与脊线（上/右脊线是否去除）、字体族与字号层级、标题/轴标签/图例/注释的精确措辞与位置、点/线/柱的粗细与透明度。",
     "- 严格忠实于参考图：不添加参考图中不存在的装饰、图标、渐变或额外说明文字；参考图没有标题、副标题或页脚时，复现结果也必须没有。",
     "",
@@ -52,7 +57,8 @@ export function buildRefPlotCodePrompt(opts: {
     dataLine + extraLine,
     "2. **图内零冗余文字（Anti-AI 风格）**：画布内不放 Source 页脚、不放冗长多行副标题、不放方框解释性标注、不在每个柱/点上重复标注数值；不使用默认 matplotlib viridis / rainbow / jet 色板；纯白背景，去除上/右脊线，留白充足，文字与图例不得重叠，保持高数据墨水比。",
     "3. **高分辨率与矢量双导出**：将生成的图表保存到当前工作区 `results/reproduced_plot.png`（300 dpi）和 `results/reproduced_plot.svg`（可编辑矢量图）。",
-    "4. **先读图拆解再给完整代码**：先简要拆解参考图的视觉元素与数据映射关系，再输出完整可运行脚本（若支持自动执行，请直接运行生成图片），并用 `![代码复现效果图](results/reproduced_plot.png)` 在对话中直出结果图。",
+    "4. **先读图拆解再给完整代码**：先简要拆解参考图的视觉元素与数据映射关系，在用户确认后输出完整可运行脚本并执行生成图片，并用 `![代码复现效果图](results/reproduced_plot.png)` 在对话中直出结果图。",
+    "5. **Methods 溯源卡**：执行后简洁列出语言与包版本、实际阈值和统计方法、脚本与 PNG/SVG 输出路径。",
   ].join("\n");
 }
 

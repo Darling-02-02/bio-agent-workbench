@@ -896,7 +896,7 @@ export default function BioPetOverlay({ enabled, size, onNavigate, onSendToChat,
               <button type="button" className="biopet-act" onClick={cycleCostume} title="手动切换下一套科研装扮">
                 🥼 {activeCostume.short}
               </button>
-              <button type="button" className="biopet-act" onClick={toggleAutoCostume} title="开启 / 关闭 6 套科研装扮自动轮换">
+              <button type="button" className="biopet-act" onClick={toggleAutoCostume} title="开启 / 关闭 10 套科研装扮自动轮换">
                 {autoCostume ? "🔄 自动" : "📌 固定"}
               </button>
               <button type="button" className="biopet-act" onClick={() => switchMode("companion")} title="打开生物学家大肥鱼伴读卡片">

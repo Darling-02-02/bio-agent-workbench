@@ -61,7 +61,7 @@ class GithubSopAPI(BackendCase):
         self.assertEqual(result.status_code,307,result.text)
         user=(await self.client.get('/api/auth/me')).json()['user'];self.assertTrue(user['is_admin']);self.assertEqual(user['github_login'],'scientist')
         self.assertEqual((await self.client.get('/api/auth/github/callback',params={'state':state,'code':'code'})).status_code,400)
-        self.assertEqual(self.conn.execute("SELECT is_admin FROM users WHERE email='demo@local'").fetchone()[0],0)
+        self.assertIsNone(self.conn.execute("SELECT id FROM users WHERE email='demo@local'").fetchone())
         with patch.object(gh.time,'monotonic',return_value=10):old=gh.new_state()
         with patch.object(gh.time,'monotonic',return_value=611):self.assertFalse(gh.consume_state(old,old))
         for _ in range(205):gh.new_state()
@@ -99,7 +99,7 @@ class GithubSopAPI(BackendCase):
         self.assertEqual((await self.client.post(url+'/init')).status_code,403)
         await self.client.post('/api/auth/register',json={'email':'other@example.com','name':'Other','password':'password123'})
         self.assertEqual((await self.client.delete(url)).status_code,404)
-        await self.client.post('/api/auth/demo');self.assertEqual((await self.client.delete(url)).status_code,200)
+        await self.client.post("/api/auth/login", json={"email":"isolated@example.test","password":"test-password-123"});self.assertEqual((await self.client.delete(url)).status_code,200)
 
     async def test_remote_lifecycle(self):
         p=await self.project();url='/api/sop/projects/'+p['id'];path=self.file('input.fa','>a\nACGT');calls=[]
@@ -156,4 +156,4 @@ class ExtraBoundaries(BackendCase):
         row=gh.upsert_github_user(self.conn,'personal','New Name','personal@example.com','avatar')
         self.assertEqual(row['id'],personal['id']);self.assertEqual(row['name'],'New Name')
         with self.assertRaises(ValueError):gh.upsert_github_user(self.conn,'demo','Demo','demo@local','',True)
-        self.assertEqual(self.conn.execute("SELECT is_admin FROM users WHERE email='demo@local'").fetchone()[0],0)
+        self.assertIsNone(self.conn.execute("SELECT id FROM users WHERE email='demo@local'").fetchone())

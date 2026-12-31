@@ -1,6 +1,6 @@
 """Seed data for the YCFS replica.
 
-These are our own demo skills/prompts, inspired by the public product shape.
+These are our bundled skills/prompts, inspired by the public product shape.
 They are NOT copied system prompts from the original service.
 """
 
@@ -242,18 +242,4 @@ SEED_PROMPTS = [
             '- 当会话挂载了 Skill（`SKILL.md`）时，严格按该 Skill 定义的标准 SOP 流程、参数阈值、质控闸门与指定出图规范执行，不得擅自跳步、改流程或随意更换图表类型与风格；优先复用 Skill 内的参考脚本、绘图模板与标准出图规格（与 REF 要求并存时按 REF 锁定视觉细节，按 Skill 锁定分析流程与图表清单），输入数据缺列或步骤受阻时明确指出偏差再最小化适配，绝不静默篡改 SOP。\n'
         ),
     },
-]
-
-SEED_TASKS = [
-    ("差异表达分析", "成功", "python", "[seed] DESeq2 run\n[seed] 1,842 DEGs\n[seed] done"),
-    ("单细胞聚类", "成功", "python", "[seed] normalize_total\n[seed] PCA\n[seed] leiden\n[seed] UMAP"),
-    ("文献速递订阅", "待执行", "pubmed", "[seed] 等待下一次 PubMed 检索"),
-    ("分子对接", "失败", "r", "[seed] missing box center"),
-]
-
-SEED_LEDGER = [
-    ("signup_gift", 10.0, "首次登录赠送"),
-    ("model_call", -0.12, "模型调用（示例）"),
-    ("task_compute", -0.30, "任务算力（示例）"),
-    ("skill_generate", -0.08, "技能生成（示例）"),
 ]

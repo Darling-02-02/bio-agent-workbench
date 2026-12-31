@@ -167,7 +167,6 @@ export default function CoderView({
   const [refImg, setRefImg] = useState<{ name: string; relPath: string; rawUrl: string } | null>(null);
   const [refUploading, setRefUploading] = useState(false);
   const [refDragging, setRefDragging] = useState(false);
-  const [refLang, setRefLang] = useState<"python" | "r">("python");
   const [refDataFile, setRefDataFile] = useState("");
   const [refNote, setRefNote] = useState("");
   const refInputRef = useRef<HTMLInputElement>(null);
@@ -213,7 +212,6 @@ export default function CoderView({
     const prompt = buildRefPlotCodePrompt({
       relPath: refImg.relPath,
       rawUrl: refImg.rawUrl,
-      language: refLang,
       dataFile: refDataFile,
       note: [
         refNote,

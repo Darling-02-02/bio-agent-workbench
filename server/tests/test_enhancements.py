@@ -109,8 +109,7 @@ class EnhancementsTests(BackendCase):
         self.conn.commit()
         for method, url in [('get', '/api/providers'), ('post', '/api/providers'), ('delete', '/api/providers/legacy'), ('post', '/api/providers/legacy/test')]:
             response = await getattr(self.client, method)(url)
-            self.assertEqual(response.status_code, 410)
-            self.assertEqual(response.json()['detail'], llm.LOCAL_AGENT_ONLY_MESSAGE)
+            self.assertIn(response.status_code, (404, 405))
         models = (await self.client.get('/api/models')).json()
         self.assertTrue(all(m['id'] in main.agents.agent_ids() for m in models['models']))
         self.assertFalse(models['default'].startswith('api:'))
@@ -162,8 +161,8 @@ class EnhancementsTests(BackendCase):
         for endpoint in ('/api/files/preview', '/api/files/raw'):
             self.assertEqual((await self.client.get(endpoint, params={'session_id': 'private-session', 'path': 'custom.txt'})).status_code, 404)
         self.assertEqual((await self.client.post('/api/sessions/private-session/report', json={})).status_code, 404)
-        self.assertEqual((await self.client.post('/api/providers', json={'id': 'private-provider', 'name': 'overwrite'})).status_code, 410)
-        self.assertEqual((await self.client.delete('/api/providers/private-provider')).status_code, 410)
+        self.assertIn((await self.client.post('/api/providers', json={'id': 'private-provider', 'name': 'overwrite'})).status_code, (404,405))
+        self.assertIn((await self.client.delete('/api/providers/private-provider')).status_code, (404,405))
         self.assertNotIn('private-key', (await self.client.get('/api/providers')).text)
         self.assertNotIn('private-provider', (await self.client.get('/api/models')).text)
         history = [{'role': 'user', 'content': f'old-{i}-' + 'x' * 4000} for i in range(15)] + [{'role': 'user', 'content': 'current'}]

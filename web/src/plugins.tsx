@@ -17,7 +17,6 @@ import FilesView from "./components/FilesView";
 import McpView from "./components/McpView";
 import LiteratureView from "./components/LiteratureView";
 import TasksView from "./components/TasksView";
-import UsageView from "./components/UsageView";
 import SettingsView from "./components/SettingsView";
 
 export type PluginCtx = {
@@ -128,7 +127,7 @@ export const PLUGINS: WorkbenchPlugin[] = [
     label: "生信工坊",
     icon: "⌘",
     order: 40,
-    description: "跨平台代码执行与 Notebook",
+    description: "生信模板、标准 SOP 与开源生信集市",
     render: (c: PluginCtx) => <CoderView user={c.user} pendingCode={c.pendingCode} consumePendingCode={c.consumePendingCode} onSendToChat={c.sendToChat} computes={c.computes} session={c.session} notify={c.notify} onRefreshUser={c.refreshUser} onOpenWorkspace={c.openWorkspacePicker} />,
   },
   {
@@ -172,6 +171,7 @@ export const PLUGINS: WorkbenchPlugin[] = [
     render: (c: PluginCtx) => (
       <SettingsView
         onOpenBridge={() => { sessionStorage.setItem("bio-mcp-section", "bridge"); c.navigate("mcp"); }}
+        onNavigate={c.navigate}
         user={c.user}
         models={c.models}
         settings={c.settings}

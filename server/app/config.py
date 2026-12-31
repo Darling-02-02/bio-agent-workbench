@@ -20,7 +20,7 @@ UPLOADS_DIR = DATA_DIR / "uploads"
 MAGPIE_BASE_URL = os.environ.get("MAGPIE_BASE_URL", "http://127.0.0.1:3425/v1").rstrip("/")
 MAGPIE_API_KEY = os.environ.get("MAGPIE_GATEWAY_KEY", "magpie")
 MAGPIE_MODEL = os.environ.get("MAGPIE_MODEL", "group/smart-split")
-PUBMED_EMAIL = os.environ.get("PUBMED_EMAIL", "contact@bio-agent-workbench.local")
+PUBMED_EMAIL = os.environ.get("PUBMED_EMAIL", "")
 PUBMED_TOOL = os.environ.get("PUBMED_TOOL", "bio-agent-workbench")
 ADMIN_EMAIL = os.environ.get("YCFS_ADMIN_EMAIL", "").strip().lower()
 
@@ -38,3 +38,5 @@ COMPUTES = [
     {"id": "local", "label": "本机 Python/R", "note": "Windows / Linux 通用 · 子进程执行"},
     {"id": "venv", "label": "本机 venv 环境", "note": "在「环境」页创建并切换"},
 ]
+
+PUBMED_API_KEY = os.environ.get("PUBMED_API_KEY", "")

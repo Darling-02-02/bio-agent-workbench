@@ -28,7 +28,7 @@ class CustomWorkspaceTests(unittest.IsolatedAsyncioTestCase):
         transport = httpx.ASGITransport(app=main.app, client=("127.0.0.1", 9000))
         self.client = httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1")
         self.addAsyncCleanup(self.client.aclose)
-        await self.client.post("/api/auth/demo")
+        await self.client.post("/api/auth/register", json={"email":"isolated@example.test","name":"Isolated test user","password":"test-password-123"})
         self.sid = (await self.client.post("/api/sessions", json={})).json()["session"]["id"]
 
     async def test_workspace_requires_gate_and_switches_files_and_coder(self):

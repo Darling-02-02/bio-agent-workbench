@@ -108,7 +108,7 @@ export default function ChatView(props: Props) {
       const relPath = uploaded.file.rel_path || ("uploads/" + uploaded.file.name);
       const rawUrl = uploaded.file.raw_url || `/api/files/raw?session_id=${encodeURIComponent(session.id)}&path=${encodeURIComponent(relPath)}`;
       setAttachments((a) => (a.includes(relPath) || a.length >= 20 ? a : [...a, relPath]));
-      const tpl = buildRefPlotCodePrompt({ relPath, rawUrl, language: "python" });
+      const tpl = buildRefPlotCodePrompt({ relPath, rawUrl });
       setInput((cur) => (cur.trim() ? `${cur.trim()}\n\n${tpl}` : tpl));
       await loadFiles();
       notify("已上传参考图并填入「纯代码复现」指令（严禁 AI 生图），直接发送即可", "ok");
@@ -584,7 +584,7 @@ export default function ChatView(props: Props) {
       <section className="chat-main">
         <div className="chat-head">
           <div className="row wrap">
-            <b>{session?.title || "灵敏度加满的工作台"}</b>
+            <b>{session?.title || "Only for you Bio"}</b>
             {parentSession && (
               <button
                 type="button"

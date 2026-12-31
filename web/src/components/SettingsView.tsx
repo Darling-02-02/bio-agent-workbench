@@ -1,14 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, patch, post, put } from "../api";
 import type { ModelInfo, PromptItem, ToastItem, User } from "../types";
-import {
-  DEFAULT_BRAND_NAME,
-  readBrandLogo,
-  readBrandName,
-  saveBrandLogo,
-  saveBrandName,
-} from "../theme";
-
 type SystemInfo = {
   os: string;
   platform: string;
@@ -47,9 +39,10 @@ type Props = {
   onRefreshUser: () => Promise<void>;
   notify: (text: string, type?: ToastItem["type"]) => void;
   onOpenBridge: () => void;
+  onNavigate: (view: string) => void;
 };
 
-export default function SettingsView({ user, models, settings, prompts = [], onRefreshMeta, onRefreshUser, notify, onOpenBridge }: Props) {
+export default function SettingsView({ user, models, settings, prompts = [], onRefreshMeta, onRefreshUser, notify, onOpenBridge, onNavigate }: Props) {
   const [form, setForm] = useState({
     default_model: settings.default_model || "group/smart-split",
     default_compute: settings.default_compute || "local",
@@ -63,12 +56,9 @@ export default function SettingsView({ user, models, settings, prompts = [], onR
   const [authTab, setAuthTab] = useState<"none" | "login" | "register">("none");
   const [authForm, setAuthForm] = useState({ name: "", email: "", password: "" });
   const [authBusy, setAuthBusy] = useState(false);
-  const isDemo = false;
   const [editOpen, setEditOpen] = useState(false);
   const [editForm, setEditForm] = useState({ name: "", email: "", current_password: "", new_password: "" });
   const [editBusy, setEditBusy] = useState(false);
-  const [brandLogo, setBrandLogo] = useState<string>(readBrandLogo);
-  const [brandName, setBrandName] = useState<string>(readBrandName);
   const [versionInfo, setVersionInfo] = useState<VersionInfo | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [ghStatus, setGhStatus] = useState<GhStatus | null>(null);
@@ -76,6 +66,7 @@ export default function SettingsView({ user, models, settings, prompts = [], onR
   const [ghConfig, setGhConfig] = useState({ client_id: "", client_secret: "", redirect_uri: "" });
   const [ghPat, setGhPat] = useState("");
   const [ghBusy, setGhBusy] = useState("");
+  const [integrations, setIntegrations] = useState({ ssh: null as boolean | null, mcp: null as boolean | null, bridge: null as boolean | null });
 
   async function loadGhStatus() {
     try {
@@ -157,53 +148,6 @@ export default function SettingsView({ user, models, settings, prompts = [], onR
     }
   }
 
-  function notifyBrandChanged() {
-    window.dispatchEvent(new Event("bio-brand-changed"));
-  }
-
-  function handleBrandLogoUpload(file: File | null) {
-    if (!file) return;
-    if (!/^image\/(png|jpeg|svg\+xml|webp)$/.test(file.type)) {
-      notify("请选择 PNG / JPG / SVG / WebP 图片", "warn");
-      return;
-    }
-    if (file.size > 2 * 1024 * 1024) {
-      notify("Logo 超过 2MB，请压缩后再上传", "warn");
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = typeof reader.result === "string" ? reader.result : "";
-      if (!dataUrl) return;
-      if (!saveBrandLogo(dataUrl)) {
-        notify("Logo 未能保存，请换一张更小的图片", "warn");
-        return;
-      }
-      setBrandLogo(dataUrl);
-      notifyBrandChanged();
-      notify("品牌 Logo 已更新", "ok");
-    };
-    reader.readAsDataURL(file);
-  }
-
-  function resetBrandLogo() {
-    saveBrandLogo("");
-    setBrandLogo("");
-    notifyBrandChanged();
-    notify("已恢复默认 Logo", "ok");
-  }
-
-  function updateBrandName(value: string) {
-    setBrandName(value);
-    if (value.trim()) saveBrandName(value);
-  }
-
-  function commitBrandName() {
-    const clean = saveBrandName(brandName);
-    setBrandName(clean);
-    notifyBrandChanged();
-  }
-
   function openProfileEdit() {
     if (!editOpen) {
       setEditForm({
@@ -221,8 +165,8 @@ export default function SettingsView({ user, models, settings, prompts = [], onR
     const name = editForm.name.trim();
     const email = editForm.email.trim();
     if (name && name !== (user?.name || "")) payload.name = name;
-    if (!isDemo && email && email !== (user?.email || "")) payload.email = email;
-    if (!isDemo && (editForm.current_password || editForm.new_password)) {
+    if (email && email !== (user?.email || "")) payload.email = email;
+    if ((editForm.current_password || editForm.new_password)) {
       if (!editForm.current_password || !editForm.new_password) {
         notify("修改密码需同时填写当前密码和新密码", "warn");
         return;
@@ -305,7 +249,7 @@ export default function SettingsView({ user, models, settings, prompts = [], onR
     setAuthBusy(true);
     try {
       await post("/api/auth/claim-local-admin", {});
-      notify("已设为本机管理员，全局默认设置与系统提示词已解锁", "ok");
+      notify("已设为本机管理员，全局默认设置已解锁", "ok");
       await onRefreshUser();
       await onRefreshMeta();
     } catch (e: any) {
@@ -327,16 +271,10 @@ export default function SettingsView({ user, models, settings, prompts = [], onR
     api<{ system: SystemInfo }>("/api/settings").then((r) => setSystem(r.system)).catch(() => {});
     api<VersionInfo>("/api/app/version").then((r) => setVersionInfo(r)).catch(() => {});
     void loadGhStatus();
+    api<{ hosts: unknown[] }>("/api/ssh/hosts").then(r => setIntegrations(v => ({ ...v, ssh: r.hosts.length > 0 }))).catch(() => {});
+    api<{ servers: { builtin: boolean }[] }>("/api/mcp/servers").then(r => setIntegrations(v => ({ ...v, mcp: r.servers.some(s => !s.builtin) }))).catch(() => {});
+    api<{ links: unknown[] }>("/api/bridge/links").then(r => setIntegrations(v => ({ ...v, bridge: r.links.length > 0 }))).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    const syncBrand = () => {
-      setBrandLogo(readBrandLogo());
-      setBrandName(readBrandName());
-    };
-    window.addEventListener("bio-brand-changed", syncBrand);
-    return () => window.removeEventListener("bio-brand-changed", syncBrand);
   }, []);
 
   useEffect(() => {
@@ -361,7 +299,7 @@ export default function SettingsView({ user, models, settings, prompts = [], onR
   async function savePrompt() {
     if (activePromptId == null) return;
     try {
-      await put(`/api/admin/prompts/${activePromptId}`, promptDraft);
+      await put(`/api/prompts/${activePromptId}`, promptDraft);
       notify("提示词已保存", "ok");
       await onRefreshMeta();
     } catch (e: any) {
@@ -375,7 +313,7 @@ export default function SettingsView({ user, models, settings, prompts = [], onR
       return;
     }
     try {
-      const r = await post<{ prompt: PromptItem }>("/api/admin/prompts", newPrompt);
+      const r = await post<{ prompt: PromptItem }>("/api/prompts", newPrompt);
       notify("提示词已新增", "ok");
       setNewPrompt({ scene: "chat", key: "", label: "", body: "" });
       await onRefreshMeta();
@@ -394,6 +332,17 @@ export default function SettingsView({ user, models, settings, prompts = [], onR
           <h2>设置</h2>
         </div>
         <button className="btn" onClick={onOpenBridge}>打开双向 Agent 桥接 ↗</button>
+      </div>
+
+      <div className="card">
+        <h3>集成绑定</h3>
+        {([
+          ["SSH 主机", integrations.ssh, () => onNavigate("envs")],
+          ["远程 MCP", integrations.mcp, () => onNavigate("mcp")],
+          ["Agent 桥接", integrations.bridge, onOpenBridge],
+        ] as const).map(([label, bound, configure]) => (
+          <div className="kv" key={label}><span>{label}</span><span className={"chip " + (bound ? "ok" : "warn")}>{bound === null ? "状态待检测" : bound ? "已绑定" : "暂未绑定"}</span><button className="link-btn" onClick={configure}>前往配置</button></div>
+        ))}
       </div>
 
       <div className="two-col">
@@ -423,6 +372,7 @@ export default function SettingsView({ user, models, settings, prompts = [], onR
           <div className="gh-box">
             <div className="section-heading">
               <b>GitHub 登录</b>
+              {!user?.github_login && <span className="chip warn">暂未绑定</span>}
               <div className="row">
                 {ghStatus && (
                   <span className={"chip " + (ghStatus.oauth_configured ? "ok" : "warn")}>
@@ -441,7 +391,7 @@ export default function SettingsView({ user, models, settings, prompts = [], onR
                 </button>
               )}
               <button className="btn gh-btn" disabled={!!ghBusy} onClick={ghStartOAuth}>
-                GitHub OAuth 登录
+                {user?.github_login ? "GitHub OAuth 登录" : "绑定 GitHub"}
               </button>
             </div>
             {ghPanelOpen && (
@@ -519,10 +469,9 @@ export default function SettingsView({ user, models, settings, prompts = [], onR
                   <input value={editForm.name} maxLength={40} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} placeholder="显示名称" />
                 </label>
                 <label>邮箱
-                  <input type="email" value={editForm.email} disabled={isDemo} onChange={(e) => setEditForm({ ...editForm, email: e.target.value })} placeholder="you@example.com" />
-                  {isDemo && <small className="muted">访客不可改邮箱</small>}
+                  <input type="email" value={editForm.email} onChange={(e) => setEditForm({ ...editForm, email: e.target.value })} placeholder="填写你的邮箱" />
                 </label>
-                {!isDemo && (
+                <>
                   <>
                     <div className="small muted" style={{ margin: "8px 0 4px" }}>修改密码（可选，新密码至少 8 位）</div>
                     <label>当前密码
@@ -532,7 +481,7 @@ export default function SettingsView({ user, models, settings, prompts = [], onR
                       <input type="password" value={editForm.new_password} onChange={(e) => setEditForm({ ...editForm, new_password: e.target.value })} placeholder="至少 8 位字符" />
                     </label>
                   </>
-                )}
+                </>
                 <div className="row">
                   <button className="btn primary sm" disabled={editBusy} onClick={saveProfile}>{editBusy ? "保存中…" : "保存资料"}</button>
                   <button className="btn sm" onClick={() => setEditOpen(false)}>取消</button>
@@ -551,7 +500,7 @@ export default function SettingsView({ user, models, settings, prompts = [], onR
                   </label>
                 )}
                 <label>邮箱
-                  <input type="email" value={authForm.email} onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })} placeholder="you@example.com" />
+                  <input type="email" value={authForm.email} onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })} placeholder="填写你的邮箱" />
                 </label>
                 <label>密码（至少 8 位）
                   <input type="password" value={authForm.password} onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })} placeholder="至少 8 位字符" />
@@ -579,9 +528,14 @@ export default function SettingsView({ user, models, settings, prompts = [], onR
               <option value="venv">venv · 本机 venv</option>
             </select>
           </label>
-          <label>PubMed 联系邮箱（NCBI E-utilities）
-            <input disabled={!isAdmin} value={form.pubmed_email} onChange={(e) => setForm({ ...form, pubmed_email: e.target.value })} placeholder="you@example.com" />
+          <label id="pubmed-config">PubMed 联系邮箱（NCBI E-utilities）
+            {!form.pubmed_email && <span className="chip warn">暂未绑定</span>}
+            <input disabled={!isAdmin} value={form.pubmed_email} onChange={(e) => setForm({ ...form, pubmed_email: e.target.value })} placeholder="填写你的邮箱" />
           </label>
+          <a className="link-btn" href="#pubmed-config">前往配置 PubMed 邮箱</a>
+          <div className="kv"><span>PubMed API Key</span><b>{settings.pubmed_api_key_set ? "已绑定" : "暂未绑定"}</b></div>
+          <a className="link-btn" href="https://www.ncbi.nlm.nih.gov/account/settings/" target="_blank" rel="noreferrer">前往配置 NCBI API Key</a>
+          <div className="small muted">API Key 通过服务器 PUBMED_API_KEY 环境变量配置。</div>
           {isAdmin && <button className="btn primary" onClick={saveSettings}>保存设置</button>}
         </div>
 
@@ -617,46 +571,10 @@ export default function SettingsView({ user, models, settings, prompts = [], onR
       </div>
 
       <div className="card">
-        <div className="section-heading">
-          <h3>品牌外观（Logo / 名称）</h3>
-        </div>
-        <div className="row wrap" style={{ alignItems: "center" }}>
-          {brandLogo ? <img className="brand-logo-img" src={brandLogo} alt="品牌 Logo" /> : <span className="brand-preview-logo">◈</span>}
-          <label className="btn sm" style={{ cursor: "pointer", marginBottom: 0 }}>
-            上传 Logo
-            <input
-              type="file"
-              accept="image/png,image/jpeg,image/svg+xml,image/webp"
-              style={{ display: "none" }}
-              onChange={(e) => {
-                handleBrandLogoUpload(e.target.files?.[0] || null);
-                e.target.value = "";
-              }}
-            />
-          </label>
-          {brandLogo && <button className="btn sm" onClick={resetBrandLogo}>重置 Logo</button>}
-          <label className="small" style={{ marginBottom: 0, minWidth: 220, flex: 1 }}>
-            品牌名称
-            <input
-              value={brandName}
-              maxLength={40}
-              placeholder={DEFAULT_BRAND_NAME}
-              onChange={(e) => updateBrandName(e.target.value)}
-              onBlur={commitBrandName}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-              }}
-            />
-          </label>
-        </div>
-      </div>
-
-      <div className="card">
         <div className="row wrap">
           <h3 style={{ margin: 0 }}>系统提示词</h3>
         </div>
-        {!isAdmin && <div className="banner">仅管理员可编辑系统提示词。</div>}
-        <div className="prompt-layout" hidden={!isAdmin}>
+        <div className="prompt-layout">
           <div className="prompt-list">
             {prompts.map((p) => (
               <button key={p.id} className={"prompt-item" + (p.id === activePromptId ? " active" : "")} onClick={() => { setActivePromptId(p.id); setPromptDraft({ label: p.label, body: p.body }); }}>
@@ -677,7 +595,7 @@ export default function SettingsView({ user, models, settings, prompts = [], onR
           </div>
         </div>
 
-        {isAdmin && <>
+        <>
         <div className="divider" />
         <h3>新增提示词片段</h3>
         <div className="form-grid">
@@ -692,7 +610,7 @@ export default function SettingsView({ user, models, settings, prompts = [], onR
         </div>
         <label>正文<textarea rows={4} value={newPrompt.body} onChange={(e) => setNewPrompt({ ...newPrompt, body: e.target.value })} /></label>
         <button className="btn" onClick={addPrompt}>新增片段</button>
-        </>}
+        </>
       </div>
     </div>
   );

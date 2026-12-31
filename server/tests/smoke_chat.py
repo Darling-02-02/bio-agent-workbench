@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import json
+import uuid
 
 import httpx
 
@@ -18,7 +19,7 @@ async def main(base_url, model, check_execution):
             return response.json()
 
         await request('GET', '/api/health')
-        await request('POST', '/api/auth/demo')
+        await request('POST', '/api/auth/register', json={'email':f'smoke-{uuid.uuid4().hex}@example.test','name':'Integration test','password':uuid.uuid4().hex})
         session = await request('POST', '/api/sessions', json={'title': 'Live integration smoke', 'model': model})
         sid = session['session']['id']
         run = await request('POST', '/api/chat', json={

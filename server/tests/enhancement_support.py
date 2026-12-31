@@ -22,8 +22,8 @@ class BackendCase(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.conn.close)
         self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=main.app, client=('127.0.0.1', 9000)), base_url='http://127.0.0.1')
         self.addAsyncCleanup(self.client.aclose)
-        await self.client.post('/api/auth/demo')
-        # Resolve actual demo user via issued cookie rather than rely on seed email.
+        await self.client.post("/api/auth/register", json={"email":"isolated@example.test","name":"Isolated test user","password":"test-password-123"})
+        # Resolve the registered test user from the issued session cookie.
         from app import auth
         self.uid = auth.user_from_token(self.conn, self.client.cookies.get(auth.COOKIE_NAME))['id']
         self.sid = (await self.client.post('/api/sessions', json={})).json()['session']['id']
