@@ -162,8 +162,11 @@
     }
     .pet-strip {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+      grid-template-columns: repeat(5, minmax(0, 1fr));
       gap: 14px;
+    }
+    @media (max-width: 960px) {
+      .pet-strip { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
     }
     .pet-card {
       background: var(--glass);
@@ -174,8 +177,17 @@
       backdrop-filter: blur(16px);
       box-shadow: 0 10px 24px rgba(15, 39, 68, 0.10);
     }
-    .pet-card video { width: 136px; height: 136px; object-fit: contain; display: block; margin: 0 auto; }
-    .pet-card span { display: block; margin-top: 6px; font-size: 13px; font-weight: 700; color: #0b2240; }
+    .pet-stage {
+      width: 146px;
+      height: 146px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .pet-card video { width: 100%; height: 100%; object-fit: contain; display: block; transform-origin: center center; }
+    .pet-card span { display: block; margin-top: 8px; font-size: 13px; font-weight: 700; color: #0b2240; }
     .code-box {
       background: rgba(11, 25, 44, 0.88);
       color: #e2e8f0;
@@ -354,22 +366,24 @@ YCFS_ENABLE_LOCAL_EXECUTION=1 uvicorn app.main:app --host 127.0.0.1 --port 8000
       document.getElementById('hero-strand-b').setAttribute('d', pB.join(' '));
     })();
 
-    // Render 10 live transparent BioPet WebM animations
+    // Render 10 live transparent BioPet WebM animations with pixel-calibrated uniform height
     const PETS = [
-      ['biopet_idle_wan3.webm', '白大褂待机'],
-      ['biopet_glasses_reading_cd20.webm', '戴眼镜看文献'],
-      ['biopet_pcr_pipette_cd20.webm', 'PCR 移液加样'],
-      ['biopet_clean_bench_wan3.webm', '超净台操作'],
-      ['biopet_running_gel_plate_wan3.webm', '摇菌小跑起飞'],
-      ['biopet_inspect_petri_wan3.webm', '观察培养皿'],
-      ['biopet_microscope_look_cd20.webm', '荧光显微镜'],
-      ['biopet_gel_electrophoresis_cd20.webm', '跑胶看电泳'],
-      ['biopet_late_night_coffee_cd20.webm', '熬夜喝咖啡'],
-      ['biopet_centrifuge_spin_cd20.webm', '高速离心配平'],
+      ['biopet_idle_wan3.webm',               '白大褂待机',   1.000],
+      ['biopet_glasses_reading_cd20.webm',    '戴眼镜看文献', 1.481],
+      ['biopet_pcr_pipette_cd20.webm',        'PCR 移液加样', 1.487],
+      ['biopet_clean_bench_wan3.webm',        '超净台操作',   1.504],
+      ['biopet_running_gel_plate_wan3.webm',  '摇菌小跑起飞', 1.562],
+      ['biopet_inspect_petri_wan3.webm',      '观察培养皿',   1.504],
+      ['biopet_microscope_look_cd20.webm',    '荧光显微镜',   0.955],
+      ['biopet_gel_electrophoresis_cd20.webm','跑胶看电泳',   0.907],
+      ['biopet_late_night_coffee_cd20.webm',  '熬夜喝咖啡',   0.922],
+      ['biopet_centrifuge_spin_cd20.webm',    '高速离心配平', 0.926],
     ];
-    document.getElementById('pet-strip').innerHTML = PETS.map(([file, label]) => `
+    document.getElementById('pet-strip').innerHTML = PETS.map(([file, label, scale]) => `
       <div class="pet-card">
-        <video src="assets/webm/${file}" autoplay loop muted playsinline></video>
+        <div class="pet-stage">
+          <video src="assets/webm/${file}" autoplay loop muted playsinline style="transform: scale(${scale});"></video>
+        </div>
         <span>${label}</span>
       </div>
     `).join('');
