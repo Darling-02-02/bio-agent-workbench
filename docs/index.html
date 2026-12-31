@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Only for you Bio — 引导式生信 AI 工作台</title>
+  <meta name="description" content="引导式、纯本机、可复现的生物信息学 AI 工作台。28 套顶刊模板 + iTOL 进化树 + SOP 流水线 + MCP 51 工具 + 10 套透明动态科研桌宠 BioPet。" />
+  <style>
+    :root {
+      --ink: #0f2744;
+      --ink-soft: #335275;
+      --glass: rgba(255, 255, 255, 0.56);
+      --glass-strong: rgba(255, 255, 255, 0.78);
+      --border: rgba(255, 255, 255, 0.72);
+      --accent: #0284c7;
+      --accent-2: #10b981;
+      --shadow: 0 18px 48px rgba(15, 39, 68, 0.14);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: var(--ink);
+      min-height: 100vh;
+      overflow-x: hidden;
+      background: #dbeafe;
+    }
+    .bg-layer {
+      position: fixed; inset: 0; z-index: -2;
+      background: url("assets/custom-default.jpg") center 20% / cover no-repeat;
+    }
+    .bg-veil {
+      position: fixed; inset: 0; z-index: -1;
+      background: linear-gradient(180deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.42) 55%, rgba(240,249,255,0.78) 100%);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+    nav {
+      position: sticky; top: 14px; z-index: 50;
+      max-width: 1120px; margin: 14px auto 0; padding: 10px 20px;
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+      background: var(--glass-strong);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      backdrop-filter: blur(20px) saturate(140%);
+      -webkit-backdrop-filter: blur(20px) saturate(140%);
+      box-shadow: 0 8px 28px rgba(15, 39, 68, 0.10);
+    }
+    .nav-brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 16px; color: var(--ink); text-decoration: none; }
+    .nav-links { display: flex; align-items: center; gap: 18px; }
+    .nav-links a { color: var(--ink-soft); text-decoration: none; font-size: 14px; font-weight: 600; transition: color 150ms; }
+    .nav-links a:hover { color: var(--accent); }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 10px 20px; border-radius: 999px; font-weight: 700; font-size: 14px;
+      text-decoration: none; cursor: pointer; border: 1px solid transparent;
+      transition: transform 150ms ease, box-shadow 150ms ease, filter 150ms ease;
+    }
+    .btn:hover { transform: translateY(-1px); }
+    .btn-primary {
+      background: linear-gradient(135deg, #0284c7, #10b981);
+      color: #fff;
+      box-shadow: 0 10px 24px rgba(2, 132, 199, 0.28);
+    }
+    .btn-glass {
+      background: var(--glass-strong);
+      color: var(--ink);
+      border-color: var(--border);
+      box-shadow: 0 6px 18px rgba(15, 39, 68, 0.08);
+    }
+    main { max-width: 1160px; margin: 0 auto; padding: 0 20px 80px; }
+    .hero {
+      padding: 72px 16px 52px;
+      text-align: center;
+      display: flex; flex-direction: column; align-items: center; gap: 18px;
+    }
+    .dna-wave {
+      filter: drop-shadow(0 6px 18px rgba(2, 132, 199, 0.28));
+      animation: floatY 4.4s ease-in-out infinite;
+    }
+    @keyframes floatY {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-6px); }
+    }
+    .hero h1 {
+      font-size: clamp(36px, 5.4vw, 64px);
+      font-weight: 900;
+      letter-spacing: -0.02em;
+      color: #0b2240;
+      text-shadow: 0 2px 24px rgba(255,255,255,0.85);
+    }
+    .hero p {
+      font-size: clamp(16px, 2vw, 20px);
+      color: #1f3f66;
+      max-width: 680px;
+      line-height: 1.6;
+      font-weight: 500;
+    }
+    .hero-cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 8px; }
+    .hero-stats {
+      margin-top: 14px;
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 10px;
+    }
+    .stat-pill {
+      padding: 7px 14px; border-radius: 999px;
+      background: var(--glass); border: 1px solid var(--border);
+      backdrop-filter: blur(14px);
+      font-size: 13px; font-weight: 700; color: var(--ink);
+    }
+    section { margin-top: 56px; }
+    .sec-head { text-align: center; margin-bottom: 24px; }
+    .sec-head h2 { font-size: clamp(24px, 3vw, 34px); font-weight: 800; color: #0b2240; }
+    .sec-head p { color: var(--ink-soft); margin-top: 6px; font-size: 15px; }
+    .bento {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 16px;
+    }
+    .glass-card {
+      background: var(--glass);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 22px;
+      backdrop-filter: blur(18px) saturate(140%);
+      -webkit-backdrop-filter: blur(18px) saturate(140%);
+      box-shadow: var(--shadow);
+    }
+    .glass-card .ico { font-size: 26px; margin-bottom: 10px; display: inline-block; }
+    .glass-card h3 { font-size: 17px; font-weight: 800; margin-bottom: 6px; color: #0b2240; }
+    .glass-card p { font-size: 14px; line-height: 1.6; color: var(--ink-soft); }
+    .cat-bar { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 18px; }
+    .cat-chip {
+      padding: 6px 14px; border-radius: 999px; border: 1px solid var(--border);
+      background: var(--glass); color: var(--ink); font-size: 13px; font-weight: 600;
+      cursor: pointer; backdrop-filter: blur(12px);
+    }
+    .cat-chip.active {
+      background: linear-gradient(135deg, #0284c7, #10b981);
+      color: #fff; border-color: transparent;
+    }
+    .tpl-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      gap: 14px;
+    }
+    .tpl-card {
+      background: var(--glass-strong);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      overflow: hidden;
+      box-shadow: 0 10px 26px rgba(15, 39, 68, 0.09);
+      transition: transform 180ms ease;
+    }
+    .tpl-card:hover { transform: translateY(-4px); }
+    .tpl-card img { width: 100%; height: 156px; object-fit: contain; background: #fff; display: block; padding: 6px; }
+    .tpl-card-body { padding: 11px 13px; }
+    .tpl-card-title { font-size: 13px; font-weight: 700; color: #0b2240; line-height: 1.4; }
+    .tpl-card-meta { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
+    .tag {
+      font-size: 11px; padding: 2px 8px; border-radius: 999px;
+      background: rgba(2, 132, 199, 0.12); color: #0369a1; font-weight: 700;
+    }
+    .pet-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+      gap: 14px;
+    }
+    .pet-card {
+      background: var(--glass);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 12px 10px 14px;
+      text-align: center;
+      backdrop-filter: blur(16px);
+      box-shadow: 0 10px 24px rgba(15, 39, 68, 0.10);
+    }
+    .pet-card video { width: 136px; height: 136px; object-fit: contain; display: block; margin: 0 auto; }
+    .pet-card span { display: block; margin-top: 6px; font-size: 13px; font-weight: 700; color: #0b2240; }
+    .code-box {
+      background: rgba(11, 25, 44, 0.88);
+      color: #e2e8f0;
+      border-radius: 18px;
+      padding: 20px 22px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13.5px;
+      line-height: 1.75;
+      overflow-x: auto;
+      position: relative;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+    }
+    .copy-btn {
+      position: absolute; top: 12px; right: 12px;
+      padding: 6px 12px; border-radius: 10px;
+      background: rgba(255,255,255,0.14); color: #fff;
+      border: 1px solid rgba(255,255,255,0.22);
+      font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .copy-btn:hover { background: rgba(255,255,255,0.24); }
+    footer {
+      text-align: center; padding: 36px 20px 20px;
+      color: var(--ink-soft); font-size: 13px; font-weight: 600;
+    }
+    footer a { color: var(--accent); text-decoration: none; }
+    @media (max-width: 720px) {
+      .nav-links { display: none; }
+      nav { margin: 10px 12px 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-layer"></div>
+  <div class="bg-veil"></div>
+
+  <nav>
+    <a class="nav-brand" href="#">
+      <svg viewBox="0 0 48 48" width="26" height="26" fill="none" stroke="url(#nDna)" stroke-width="3.2" stroke-linecap="round">
+        <defs><linearGradient id="nDna" x1="8" y1="6" x2="40" y2="42"><stop stop-color="#0284c7"/><stop offset="1" stop-color="#10b981"/></linearGradient></defs>
+        <path d="M14 6c0 9 20 9 20 18s-20 9-20 18"/>
+        <path d="M34 6c0 9-20 9-20 18s20 9 20 18"/>
+      </svg>
+      <span>Only for you Bio</span>
+    </a>
+    <div class="nav-links">
+      <a href="#features">核心特性</a>
+      <a href="#templates">28 套模板</a>
+      <a href="#biopet">主宠 BioPet</a>
+      <a href="#quickstart">本地启动</a>
+    </div>
+    <a class="btn btn-primary" href="https://github.com/Darling-02-02/bio-agent-workbench" target="_blank" rel="noreferrer">GitHub ★</a>
+  </nav>
+
+  <main>
+    <header class="hero">
+      <svg class="dna-wave" viewBox="0 0 280 86" width="250" height="76" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="dnaA" x1="10" y1="43" x2="270" y2="43" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#0284c7" stop-opacity="0.25"/>
+            <stop offset="30%" stop-color="#0284c7"/>
+            <stop offset="70%" stop-color="#10b981"/>
+            <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0.25"/>
+          </linearGradient>
+          <linearGradient id="dnaB" x1="10" y1="43" x2="270" y2="43" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#10b981" stop-opacity="0.25"/>
+            <stop offset="35%" stop-color="#2563eb"/>
+            <stop offset="70%" stop-color="#06b6d4"/>
+            <stop offset="100%" stop-color="#10b981" stop-opacity="0.25"/>
+          </linearGradient>
+        </defs>
+        <g id="hero-rungs"></g>
+        <path id="hero-strand-a" stroke="url(#dnaA)" stroke-width="3.6" stroke-linecap="round"/>
+        <path id="hero-strand-b" stroke="url(#dnaB)" stroke-width="3.6" stroke-linecap="round"/>
+      </svg>
+      <h1>Only for you Bio</h1>
+      <p>引导式、纯本机、可复现的生物信息学 AI 工作台。对话先确认数据路径、语言与阈值，拒绝黑盒，直出 <strong>300 dpi PNG + 可编辑 SVG</strong> 与论文 Methods 溯源卡。</p>
+      <div class="hero-cta">
+        <a class="btn btn-primary" href="#quickstart">🚀 一键本地运行</a>
+        <a class="btn btn-glass" href="https://github.com/Darling-02-02/bio-agent-workbench" target="_blank" rel="noreferrer">查看源码 · GitHub</a>
+      </div>
+      <div class="hero-stats">
+        <span class="stat-pill">28 套顶刊模板 + iTOL</span>
+        <span class="stat-pill">51 个 MCP 生信工具</span>
+        <span class="stat-pill">10 套透明动态 BioPet</span>
+        <span class="stat-pill">250/250 测试通过</span>
+        <span class="stat-pill">零 Mock · GitHub 隔离</span>
+      </div>
+    </header>
+
+    <section id="features">
+      <div class="sec-head">
+        <h2>为什么选择 Only for you Bio？</h2>
+        <p>专为硕博毕设与 SCI 投稿打造的透明引导式分析体验</p>
+      </div>
+      <div class="bento">
+        <div class="glass-card"><span class="ico">💬</span><h3>引导式对话 SOP</h3><p>导入模板或参考图后，AI 先与你确认数据路径、R / Python 与核心阈值，再执行并输出可直接写进论文的 Methods 溯源卡。</p></div>
+        <div class="glass-card"><span class="ico">🖥️</span><h3>纯本机 Agent 编排</h3><p>不设第三方自定义 API 中转，直接调用本机已安装的 DeepSeek Harness、Codex、Claude 与 Antigravity，数据不出本机。</p></div>
+        <div class="glass-card"><span class="ico">📊</span><h3>28 套模板 + iTOL 进化树</h3><p>覆盖差异表达、富集、单细胞、空间转录组、AlphaFold3、多组学桑基与 iTOL 实时编辑，全部导出 300 dpi PNG 与可编辑 SVG。</p></div>
+        <div class="glass-card"><span class="ico">🧰</span><h3>MCP 51 工具 &amp; PubMed RAG</h3><p>内置生信数据库、TBtools / BioCLI 与 PyMOL / 分子分析工具，一键检索 PubMed 文献并沉淀本地 RAG 知识库。</p></div>
+        <div class="glass-card"><span class="ico">🌐</span><h3>开源生信集市</h3><p>聚合高星生信开源项目与实时 GitHub Star，支持按登录用户独立收藏、分享与一键载入对话。</p></div>
+        <div class="glass-card"><span class="ico">🔐</span><h3>GitHub 快捷登录 &amp; 账号隔离</h3><p>支持 GitHub 一键登录与邮箱注册；每个账号拥有独立隔离的系统提示词、会话记录与工作区，彻底清除 Mock 与演示账号。</p></div>
+      </div>
+    </section>
+
+    <section id="templates">
+      <div class="sec-head">
+        <h2>28 套真实代码渲染模板</h2>
+        <p>全部来自仓库真实 matplotlib / R 脚本输出，点击分类筛选预览</p>
+      </div>
+      <div class="cat-bar" id="cat-bar"></div>
+      <div class="tpl-grid" id="tpl-grid"></div>
+    </section>
+
+    <section id="biopet">
+      <div class="sec-head">
+        <h2>10 套透明动态科研桌宠 · BioPet</h2>
+        <p>VP9-alpha 实时透明动图 · 支持右键换装、缩放、双链 DNA 旋转环与拖拽甩飞</p>
+      </div>
+      <div class="pet-strip" id="pet-strip"></div>
+    </section>
+
+    <section id="quickstart">
+      <div class="sec-head">
+        <h2>30 秒本地启动</h2>
+        <p>下载即用，自动绑定你本机的 GitHub CLI 与 Agent CLI</p>
+      </div>
+      <div class="code-box">
+        <button class="copy-btn" onclick="copyQuickstart()">复制命令</button>
+<pre id="qs-code">git clone https://github.com/Darling-02-02/bio-agent-workbench.git
+cd bio-agent-workbench/server
+pip install -r requirements.txt
+YCFS_ENABLE_LOCAL_EXECUTION=1 uvicorn app.main:app --host 127.0.0.1 --port 8000
+# 浏览器打开 http://127.0.0.1:8000/ → 点击「GitHub 快捷登录」即可使用</pre>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    Only for you Bio · Open Source · <a href="https://github.com/Darling-02-02/bio-agent-workbench" target="_blank" rel="noreferrer">github.com/Darling-02-02/bio-agent-workbench</a>
+  </footer>
+
+  <script>
+    // Draw glowing hero double-helix DNA wave
+    (function drawHeroDna() {
+      const rungs = document.getElementById('hero-rungs');
+      const ns = 'http://www.w3.org/2000/svg';
+      for (let i = 0; i < 19; i++) {
+        const x = 18 + i * 13.5;
+        const ph = (i / 18) * Math.PI * 3;
+        const y1 = 43 + Math.sin(ph) * 24;
+        const y2 = 43 - Math.sin(ph) * 24;
+        const op = Math.sin((i / 18) * Math.PI) * 0.85 + 0.14;
+        const g = document.createElementNS(ns, 'g');
+        g.setAttribute('opacity', op.toFixed(2));
+        const ln = document.createElementNS(ns, 'line');
+        ln.setAttribute('x1', x); ln.setAttribute('y1', y1);
+        ln.setAttribute('x2', x); ln.setAttribute('y2', y2);
+        ln.setAttribute('stroke', i % 2 === 0 ? '#0284c7' : '#10b981');
+        ln.setAttribute('stroke-width', '1.8'); ln.setAttribute('stroke-linecap', 'round');
+        const c1 = document.createElementNS(ns, 'circle');
+        c1.setAttribute('cx', x); c1.setAttribute('cy', y1); c1.setAttribute('r', i % 3 === 0 ? '3.1' : '2.1');
+        c1.setAttribute('fill', '#38bdf8');
+        const c2 = document.createElementNS(ns, 'circle');
+        c2.setAttribute('cx', x); c2.setAttribute('cy', y2); c2.setAttribute('r', i % 3 === 0 ? '2.9' : '2.0');
+        c2.setAttribute('fill', '#34d399');
+        g.append(ln, c1, c2); rungs.appendChild(g);
+      }
+      const pA = [], pB = [];
+      for (let i = 0; i <= 72; i++) {
+        const x = 12 + (i / 72) * 256;
+        const d = Math.sin((i / 72) * Math.PI * 3) * 24;
+        pA.push(`${i === 0 ? 'M' : 'L'} ${x.toFixed(1)},${(43 + d).toFixed(1)}`);
+        pB.push(`${i === 0 ? 'M' : 'L'} ${x.toFixed(1)},${(43 - d).toFixed(1)}`);
+      }
+      document.getElementById('hero-strand-a').setAttribute('d', pA.join(' '));
+      document.getElementById('hero-strand-b').setAttribute('d', pB.join(' '));
+    })();
+
+    // Render 10 live transparent BioPet WebM animations
+    const PETS = [
+      ['biopet_idle_wan3.webm', '白大褂待机'],
+      ['biopet_glasses_reading_cd20.webm', '戴眼镜看文献'],
+      ['biopet_pcr_pipette_cd20.webm', 'PCR 移液加样'],
+      ['biopet_clean_bench_wan3.webm', '超净台操作'],
+      ['biopet_running_gel_plate_wan3.webm', '摇菌小跑起飞'],
+      ['biopet_inspect_petri_wan3.webm', '观察培养皿'],
+      ['biopet_microscope_look_cd20.webm', '荧光显微镜'],
+      ['biopet_gel_electrophoresis_cd20.webm', '跑胶看电泳'],
+      ['biopet_late_night_coffee_cd20.webm', '熬夜喝咖啡'],
+      ['biopet_centrifuge_spin_cd20.webm', '高速离心配平'],
+    ];
+    document.getElementById('pet-strip').innerHTML = PETS.map(([file, label]) => `
+      <div class="pet-card">
+        <video src="assets/webm/${file}" autoplay loop muted playsinline></video>
+        <span>${label}</span>
+      </div>
+    `).join('');
+
+    // Load & filter 28 real templates
+    fetch('assets/templates.json').then(r => r.json()).then(list => {
+      const cats = ['全部', ...Array.from(new Set(list.map(t => t.category)))];
+      let active = '全部';
+      const catBar = document.getElementById('cat-bar');
+      const grid = document.getElementById('tpl-grid');
+      function render() {
+        catBar.innerHTML = cats.map(c => `<button class="cat-chip ${c === active ? 'active' : ''}" data-c="${c}">${c}</button>`).join('');
+        catBar.querySelectorAll('button').forEach(b => b.onclick = () => { active = b.dataset.c; render(); });
+        const shown = active === '全部' ? list : list.filter(t => t.category === active);
+        grid.innerHTML = shown.map(t => `
+          <div class="tpl-card">
+            <img src="${t.img}" alt="${t.title}" loading="lazy" />
+            <div class="tpl-card-body">
+              <div class="tpl-card-title">${t.title}</div>
+              <div class="tpl-card-meta">
+                <span class="tag">${t.category}</span>
+                <span class="tag">${t.language === 'r' ? 'R' : 'Python'}</span>
+              </div>
+            </div>
+          </div>
+        `).join('');
+      }
+      render();
+    });
+
+    function copyQuickstart() {
+      navigator.clipboard.writeText(document.getElementById('qs-code').innerText).then(() => {
+        const b = document.querySelector('.copy-btn');
+        b.textContent = '已复制 ✓';
+        setTimeout(() => b.textContent = '复制命令', 1600);
+      });
+    }
+  </script>
+</body>
+</html>
