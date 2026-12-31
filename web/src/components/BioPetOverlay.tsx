@@ -13,6 +13,7 @@ const KEY_AUTO_COSTUME = "bio-pet-auto-costume";
 
 type CostumeId =
   | "default"
+  | "idle_calm_2"
   | "glasses_reading"
   | "pcr_pipette"
   | "clean_bench"
@@ -24,7 +25,8 @@ type CostumeId =
   | "centrifuge_spin";
 
 const COSTUMES: { id: CostumeId; label: string; short: string; src: string; webm?: string; scale: number; line: string }[] = [
-  { id: "default", label: "白大褂", short: "白大褂", src: "/pet/biologist-chibi.png?v=2", webm: "/pet/webm/biopet_idle_wan3.webm", scale: 1.0, line: "又是被导师叫来补实验的一天，先跑个 DEG 压压惊…" },
+  { id: "default", label: "日常待机 A", short: "待机A", src: "/pet/biologist-chibi.png?v=2", webm: "/pet/webm/biopet_idle_cdance20.webm", scale: 1.0, line: "又是被导师叫来补实验的一天，先跑个 DEG 压压惊…" },
+  { id: "idle_calm_2", label: "日常待机 B", short: "待机B", src: "/pet/biologist-chibi.png?v=2", webm: "/pet/webm/biopet_idle_cdance25.webm", scale: 1.0, line: "静静等你发需求，随时可以跑分析…" },
   { id: "glasses_reading", label: "戴眼镜看书", short: "看文献", src: "/pet/costumes/glasses_reading_alpha.png", webm: "/pet/webm/biopet_glasses_reading_cd20.webm", scale: 1.481, line: "这篇 CNS 方法写得像天书，先扫个雷防撤稿！" },
   { id: "pcr_pipette", label: "做 PCR 加样", short: "做PCR", src: "/pet/costumes/pcr_pipette_alpha.png", webm: "/pet/webm/biopet_pcr_pipette_cd20.webm", scale: 1.487, line: "祈祷这锅 PCR 别再不出条带了，8 连排盖紧！" },
   { id: "clean_bench", label: "超净台操作", short: "超净台", src: "/pet/costumes/clean_bench_alpha.png", webm: "/pet/webm/biopet_clean_bench_wan3.webm", scale: 1.504, line: "75% 酒精猛喷，今日许愿细胞和菌都不污染 🙏" },
@@ -282,11 +284,13 @@ export default function BioPetOverlay({ enabled, size, onNavigate, onSendToChat,
   const [sizeHint, setSizeHint] = useState("");
   const sizeHintTimer = useRef<number | null>(null);
   const flingRaf = useRef<number | null>(null);
+  const idleLoopsRef = useRef(0);
+  const IDLE_IDS: CostumeId[] = ["default", "idle_calm_2"];
   const bagRef = useRef<CostumeId[]>([]);
 
   function pickNextActionCostume(): CostumeId {
     if (bagRef.current.length === 0) {
-      const pool = COSTUMES.map((c) => c.id).filter((id) => id !== "default");
+      const pool = COSTUMES.map((c) => c.id).filter((id) => !IDLE_IDS.includes(id));
       // Fisher-Yates shuffle across all 9 research actions
       for (let i = pool.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
@@ -299,10 +303,22 @@ export default function BioPetOverlay({ enabled, size, onNavigate, onSendToChat,
 
   function advanceCostume() {
     setCostume((prev) => {
-      // Strict idle -> action -> idle -> next action cadence!
-      const next: CostumeId = prev === "default" ? pickNextActionCostume() : "default";
-      saveCostume(next);
-      return next;
+      // Relaxed cadence: stay calmly in idle for 5 loops (~30s), alternating between 2 calm idle clips
+      if (IDLE_IDS.includes(prev)) {
+        idleLoopsRef.current += 1;
+        if (idleLoopsRef.current < 5) {
+          const nextIdle: CostumeId = prev === "default" ? "idle_calm_2" : "default";
+          saveCostume(nextIdle);
+          return nextIdle;
+        }
+        idleLoopsRef.current = 0;
+        const nextAction = pickNextActionCostume();
+        saveCostume(nextAction);
+        return nextAction;
+      }
+      const backIdle: CostumeId = Math.random() < 0.5 ? "default" : "idle_calm_2";
+      saveCostume(backIdle);
+      return backIdle;
     });
   }
   const [status, setStatus] = useState<BioPetStatus>({

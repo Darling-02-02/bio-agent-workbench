@@ -303,8 +303,7 @@
 
     <section id="biopet">
       <div class="sec-head">
-        <h2>10 套透明动态科研桌宠 · BioPet</h2>
-        <p>VP9-alpha 实时透明动图 · 支持右键换装、缩放、双链 DNA 旋转环与拖拽甩飞</p>
+        <h2>BioPet</h2>
       </div>
       <div class="pet-strip" id="pet-strip"></div>
     </section>
@@ -366,25 +365,25 @@ YCFS_ENABLE_LOCAL_EXECUTION=1 uvicorn app.main:app --host 127.0.0.1 --port 8000
       document.getElementById('hero-strand-b').setAttribute('d', pB.join(' '));
     })();
 
-    // Render 10 live transparent BioPet WebM animations with pixel-calibrated uniform height
+    // Render live transparent BioPet WebM animations (no text descriptions)
     const PETS = [
-      ['biopet_idle_wan3.webm',               '白大褂待机',   1.000],
-      ['biopet_glasses_reading_cd20.webm',    '戴眼镜看文献', 1.481],
-      ['biopet_pcr_pipette_cd20.webm',        'PCR 移液加样', 1.487],
-      ['biopet_clean_bench_wan3.webm',        '超净台操作',   1.504],
-      ['biopet_running_gel_plate_wan3.webm',  '摇菌小跑起飞', 1.562],
-      ['biopet_inspect_petri_wan3.webm',      '观察培养皿',   1.504],
-      ['biopet_microscope_look_cd20.webm',    '荧光显微镜',   0.955],
-      ['biopet_gel_electrophoresis_cd20.webm','跑胶看电泳',   0.907],
-      ['biopet_late_night_coffee_cd20.webm',  '熬夜喝咖啡',   0.922],
-      ['biopet_centrifuge_spin_cd20.webm',    '高速离心配平', 0.926],
+      ['biopet_idle_cdance20.webm',           1.000],
+      ['biopet_idle_cdance25.webm',           1.000],
+      ['biopet_glasses_reading_cd20.webm',    1.481],
+      ['biopet_pcr_pipette_cd20.webm',        1.487],
+      ['biopet_clean_bench_wan3.webm',        1.504],
+      ['biopet_running_gel_plate_wan3.webm',  1.562],
+      ['biopet_inspect_petri_wan3.webm',      1.504],
+      ['biopet_microscope_look_cd20.webm',    0.955],
+      ['biopet_gel_electrophoresis_cd20.webm',0.907],
+      ['biopet_late_night_coffee_cd20.webm',  0.922],
+      ['biopet_centrifuge_spin_cd20.webm',    0.926],
     ];
-    document.getElementById('pet-strip').innerHTML = PETS.map(([file, label, scale]) => `
+    document.getElementById('pet-strip').innerHTML = PETS.map(([file, scale]) => `
       <div class="pet-card">
         <div class="pet-stage">
           <video src="assets/webm/${file}" autoplay loop muted playsinline style="transform: scale(${scale});"></video>
         </div>
-        <span>${label}</span>
       </div>
     `).join('');
 
