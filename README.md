@@ -1,149 +1,75 @@
-# REA · 言出法随逆向工程
+# Only for you Bio
 
-> 对 **Biomamba 言出法随（`https://www.biomamba.cn/YCFS`，应用入口 `/YCFS_APP/`）** 的公开前端逆向分析与可交互工作台复刻。
->
-> 产物包含：**逆向结论 + REA 证据 + 106 个 API 端点 + 零依赖可运行复刻壳 + 未知边界与验证计划 + 面试要点**。
->
-> 仓库：**bio-agent-workbench** — <https://github.com/Darling-02-02/bio-agent-workbench>
+> 引导式、纯本机、可复现的生物信息学 AI 工作台（Local-First Bioinformatics AI Workbench）
 
----
-
-## 一、这是什么
-
-这不是把原站源码整包搬过来，而是一份 **可验证、可运行、可追溯的逆向工程交付**：
-
-| 层级 | 内容 | 位置 |
-|---|---|---|
-| 结论 | 全局架构、前后端契约、Agent 内核、传输层、计费、权限、未知项 | [`01-逆向结论/`](01-逆向结论/) |
-| 证据 | REA Evidence ID、端点清单、运行时抓取、复现命令、置信度分级 | [`02-证据与复现/`](02-证据与复现/) |
-| 复刻 | 零依赖单文件工作台（场景 JSON + 面板渲染器 + MOCK 流式对话） | [`03-复刻工作台/`](03-复刻工作台/) |
-| 摘录 | 关键注释与常量的最小必要摘录（含规范） | [`04-逆向摘录/`](04-逆向摘录/) |
-| **真实复刻** | **FastAPI + React/TS/Vite + SQLite + 多 Agent CLI（DSH / Codex / Claude / Qoder / OpenCode）+ 2436 条内置生信技能 + 生信 MCP + PubMed** | [`05-真实复刻系统.md`](05-真实复刻系统.md) / [`server/`](server/) / [`web/`](web/) |
-
-**先看这个**：[`01-逆向结论/00-REA逆向总报告.md`](01-逆向结论/00-REA逆向总报告.md)
+- **在线宣传页（GitHub Pages）**：<https://darling-02-02.github.io/bio-agent-workbench/>
+- **GitHub 仓库**：<https://github.com/Darling-02-02/bio-agent-workbench>
 
 ---
 
-## 二、怎么跑
+## 核心特性
 
-### A. 真实复刻系统（FastAPI + React，推荐）
+- **引导式对话 SOP**：上传数据路径、分析需求或参考图后，AI 会先确认数据位置、编程语言（Python / R）、统计阈值与输出格式，再执行可复现脚本，并在回复中提供简洁的 **论文 Methods 溯源卡**。
+- **纯本机 Agent CLI 编排**：不内置第三方中转 API，直接调用本机已安装的 **DeepSeek Harness / Codex / Claude / Antigravity** 等 AI 引擎，研究数据不出本机。
+- **28 套科研模板 + iTOL 进化树工作台**：覆盖差异表达、富集分析、单细胞、空间转录组、AlphaFold3、多组学桑基图、雷达图、环形进化树等，全部支持导出 **300 dpi PNG + 可编辑 SVG**。
+- **标准 SOP 流水线**：内置 Bulk RNA-seq、通路富集 ORA、KM 生存分析、单细胞 QC 等标准化流程，参数透明、可追溯。
+- **开源生信集市**：聚合优质开源生信项目与实时 GitHub Star，支持按登录用户独立收藏、分享与一键载入对话。
+- **MCP 51 工具 & 参考文献速递**：内置生信数据库、TBtools / BioCLI 与 PyMOL 分子分析工具；支持 PubMed 检索与本地 RAG 知识库。
+- **10 套透明动态科研桌宠（BioPet）**：基于 VP9-alpha 透明 `.webm` 动图，支持右键菜单换装、缩放、双链 DNA 旋转环与拖拽甩飞互动。
+- **GitHub 快捷登录 & 多账号隔离**：支持 GitHub 一键登录与邮箱注册；每个账号拥有独立的会话、工作区与**可自由编辑的系统提示词**。
 
-```powershell
-# 1) 启动后端（同时托管 web/dist）
-cd server
+---
+
+## 30 秒本地启动
+
+### 后端 + 前端一体启动
+
+```bash
+git clone https://github.com/Darling-02-02/bio-agent-workbench.git
+cd bio-agent-workbench/server
+python -m pip install -r requirements.txt
+# Windows PowerShell:
+$env:YCFS_ENABLE_LOCAL_EXECUTION = "1"
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-
-# 2) 浏览器打开
-http://127.0.0.1:8000/
 ```
 
-前端开发模式：
+浏览器打开 `http://127.0.0.1:8000/`，点击 **`GitHub 快捷登录`**（或展开「其他登录方式」注册个人账号）即可开始使用。
 
-```powershell
-cd web
+### 前端开发构建（可选）
+
+```bash
+cd bio-agent-workbench/web
 npm install
-npm run dev   # http://127.0.0.1:5173/ ，/api 代理到 8000
+npm run typecheck
+npm run build
 ```
 
-要求：Python 3.10+、Node 18+（仅构建/开发）；工作台会自动扫描主机 PATH 与常见安装目录，识别已安装的 Agent CLI（DSH / Codex / Claude / Qoder / OpenCode / Gemini / Qwen / Copilot / Cursor / Aider / Goose / Crush / Droid），无需手工配置。DSH 适配器使用隔离 `DSH_HOME`，并只读复用本机 `~/.dsh` 的模型配置与凭据。
+---
 
-技能：软件内置从原站公共技能库完整抓取的 **2436 条生信技能**（17 个分类，基因组与变异 / 单细胞与空间 / 转录组与表达 / 蛋白质与结构 / 药物发现 / 临床与医学 / 文献写作等），全部可直接挂载，不分免费/收费；内置技能只读，可「另存为我的」再改。
-
-MCP：内置标准 stdio MCP 服务，共 30 个工具：`bio-tools` 内置工具（TBtools + 6 个离线 Python 生信工具）与 19 个数据库/在线生信工具（PubMed、GEO、Ensembl、MyGene、UniProt、PDB、AlphaFold、KEGG、Reactome、STRING、g:Profiler、ClinicalTrials、Europe PMC、InterPro 等）。可在「MCP」页直接调用；DSH / Claude 启动时自动挂载。外部 MCP 可通过数据目录的 `mcp-servers.json` 追加。
-
-SSH：个人 SSH 计算/探测/文件传输工作台，支持自动读取 `~/.ssh/config` 并手动添加主机、使用本机密钥 / ssh-agent 测试连接、远程执行命令与文件传输（不保存密码）。
-
-### v0.2.0 新特性
-
-- **个人 SSH 计算**：主机探测、远程命令执行与文件传输一体化；
-- **MCP 扩展**：`bio-tools`（TBtools + 6 个离线 Python 生信工具）+ 19 个数据库 MCP 工具，共 30 个；
-- **本地环境医生**：诊断本机 Python / R / Node / conda 等环境，支持中国镜像源（TUNA / 阿里云 / USTC / BFSU）一键配置；
-- **自定义本地工作区**：可选择任意本地目录作为工作区，并支持在对话中创建/切换工作区后进入 Agent 流程；
-- **主题与预览**：自定义壁纸主题 + Day/Night 自适应模式，文件/图表在线预览；
-- **对话增强**：聊天附件、代码一键送入代码者 / 自动修复闭环、一键生成 Markdown 科研报告；
-- **本地文献 RAG**：真实本地双语 BM25 文献知识库；
-- **模型与技能**：自定义 OpenAI 兼容 API 提供商；离线智能技能推荐。
-
-桌面版默认以 `YCFS_ENABLE_LOCAL_EXECUTION=1` 启动内置后端，开箱即可使用自定义工作区、代码者、SSH、中国镜像安装与 TBtools；设置 `YCFS_ENABLE_LOCAL_EXECUTION=0` 可显式关闭。
-
-详见 [`05-真实复刻系统.md`](05-真实复刻系统.md)。
-
-### C. Windows 桌面客户端（原生 WebView2 安装包）
+## 目录结构
 
 ```text
-desktop\dist-installer\YcfsWorkbench-Setup-0.2.0.exe
+bio-agent-workbench/
+├── server/          # FastAPI 后端、SQLite（按账号隔离）、MCP 工具、SOP 流水线与 250 项测试
+├── web/             # React + TypeScript + Vite 前端、28 套模板预览与 BioPet 透明动图
+└── docs/            # GitHub Pages 静态宣传官网
 ```
 
-或者从 GitHub Release（`desktop-v0.2.0`）下载。安装后打开「灵敏度加满的工作台」，它加载与网页端完全相同的前端地址（默认 `http://127.0.0.1:8000/`，可在 `appsettings.json` 改）。详见 [`desktop/README.md`](desktop/README.md)。
+---
 
-### B. MOCK 复刻工作台（零依赖）
+## 环境变量说明（可选）
 
-零依赖、不用 `npm install`：
+| 变量名 | 说明 |
+| --- | --- |
+| `YCFS_ENABLE_LOCAL_EXECUTION` | 设为 `1` 开启本机脚本执行与工作区工具；公开只读部署时设为 `0` |
+| `PUBMED_API_KEY` | 可选，配置后提升 NCBI E-utilities 检索速率 |
+| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | 可选，用于公网部署的 GitHub OAuth 登录 |
 
-```text
-直接双击：03-复刻工作台/index.html
+---
+
+## 验证
+
+```bash
+cd server
+python -m pytest tests -q   # 250 passed, 0 failed
 ```
-
-或本地起静态服务（推荐，场景 JSON 可动态加载）：
-
-```powershell
-cd 03-复刻工作台
-node tools/serve.mjs
-# 打开 http://127.0.0.1:4173/
-```
-
-工作台演示 7 个场景：
-
-| 场景 | 复刻内核 | 对应分析 |
-|---|---|---|
-| 言出法随 | 会话列表 + 对话流 + 模型/算力/技能/自动执行 + tick/SSE 模拟 | `01-逆向结论/02-前后端契约.md` |
-| 技能 | 2436 条技能库、分类、搜索、详情、勾选挂载 | `01-逆向结论/03-Agent工作台内核.md` |
-| 环境 | 基础环境 + 对话私有层、11 个 conda 环境、模板 | `01-逆向结论/03-Agent工作台内核.md` |
-| 代码者 | 编辑器 + Notebook 单元运行 + 结果面板 | `01-逆向结论/03-Agent工作台内核.md` |
-| 文献速递 | 检索表单 + 报告 + 订阅 | `01-逆向结论/03-Agent工作台内核.md` |
-| 任务 | 执行历史 + 状态 + 实时输出 | `01-逆向结论/03-Agent工作台内核.md` |
-| 用量 | 各 Agent 调用与用量记录 | `01-逆向结论/05-计费与运营.md` |
-
-> ⚠️ 复刻壳是 **MOCK 演示**：不连接原站、不调用真实模型、不伪造后端接口。它复刻的是**交互契约与信息架构**，用于验证我们对原站的理解，而不是冒充原站。
-
----
-
-## 三、一句话结论
-
-「言出法随」不是普通聊天站，而是 **面向生信分析的 AI Agent 工作台**：
-
-- 前端：原生 JS + 服务端 HTML 片段的薄客户端（52 个模块、约 3.33 MB）；
-- 后端：Go（`internal/web/api_*.go` 等），正从 R Shiny 逐页迁移；
-- 核心交互：`POST /api/chat` 每秒 tick 拉状态/片段 + `GET /api/stream` SSE 推正文/思维链；
-- 核心能力：会话（模型/算力/技能/自动执行）、2436 条技能库、基础环境+对话私有层、代码者/Notebook、任务/定时任务/分析流程、文献速递、CSP 中继 + 双边缘直传、bit 计费；
-- 权限边界：语义、角色隔离、系统提示词全部在服务端，前端不做权限判断。
-
----
-
-## 四、方法与证据
-
-- 工具：`ego-browser`（运行时采集）+ REA（`rea analyze-javascript-application`，静态重建）；
-- 登录后前端：52 个 JS，全部解析成功，359,523 AST 节点；语义图达到 100,000 节点上限，未知项 45,883 条；
-- 因为静态图有截断，结论用 **头部注释 + API 端点 + 运行时页面抓取** 交叉验证；
-- 完整 Evidence ID、复现命令见 [`02-证据与复现/README.md`](02-证据与复现/README.md)。
-
----
-
-## 五、合规与责任边界
-
-1. 本项目仅用于**学习、研究与面试展示**，不用于攻击、绕过权限、批量抓取或商业替代；
-2. 只分析**公开页面与本人账号可访问**的前端产物；未尝试越权访问后台或系统提示词；
-3. **未取得 Go 服务端源码/二进制、数据库 schema、系统提示词正文**，相关结论已标注「推断」或「未知」；
-4. 不整包公开分发原站专有 JS；`04-逆向摘录/` 只保留最小必要注释与常量，并附解释性重写；
-5. 原站名称、界面与内容的权利归其运营方所有；本项目为非官方逆向研究。
-
----
-
-## 六、快速导航
-
-- [总纲：一图看懂](00-总纲.md)
-- [01 · 逆向结论](01-逆向结论/README.md)
-- [02 · 证据与复现](02-证据与复现/README.md)
-- [03 · 复刻工作台（MOCK）](03-复刻工作台/README.md)
-- [04 · 逆向摘录](04-逆向摘录/README.md)
-- [05 · 真实复刻系统（FastAPI + React）](05-真实复刻系统.md)
