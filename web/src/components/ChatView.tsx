@@ -304,12 +304,47 @@ export default function ChatView(props: Props) {
     }
   }
 
-  async function send() {
+function extractQuickChoices(text: string): { key: string; label: string; summary: string }[] {
+  if (!text) return [];
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  // Look at the trailing section first (up to last 28 non-empty lines)
+  const tail = lines.slice(-28);
+  const re = /^(?:[-*]\s*)?(?:\*\*)?(?:选项\s*)?([1-9]|[A-F])[\.\)、\):：]\s*(.+)$/;
+  const raw: { key: string; body: string }[] = [];
+  for (const line of tail) {
+    const m = line.match(re);
+    if (m) {
+      const body = m[2].replace(/\*\*/g, "").replace(/`/g, "").replace(/^\s+|\s+$/g, "");
+      if (body.length >= 3 && body.length <= 220) {
+        raw.push({ key: m[1], body });
+      }
+    }
+  }
+  if (raw.length < 2) return [];
+  // Keep only the last contiguous-like block of up to 6 options with distinct keys
+  const seen = new Set<string>();
+  const picked: { key: string; label: string; summary: string }[] = [];
+  for (let i = raw.length - 1; i >= 0 && picked.length < 6; i--) {
+    const item = raw[i];
+    if (seen.has(item.key)) break;
+    seen.add(item.key);
+    const parts = item.body.split(/[：:——\-]{1,2}/);
+    const rawLabel = (parts[0] || item.body).trim();
+    const label = rawLabel.length > 20 ? rawLabel.slice(0, 18) + "…" : rawLabel;
+    const rest = parts.slice(1).join("：").trim();
+    const summarySrc = rest || item.body;
+    const summary = summarySrc.length > 54 ? summarySrc.slice(0, 52) + "…" : summarySrc;
+    picked.unshift({ key: item.key, label, summary });
+  }
+  return picked.length >= 2 ? picked : [];
+}
+
+  async function send(overrideText?: string) {
     if (!session) {
       notify("请先新建一个会话", "warn");
       return;
     }
-    const text = input.trim();
+    const text = (typeof overrideText === "string" ? overrideText : input).trim();
     if (!text) {
       notify("请输入分析需求", "warn");
       return;
@@ -318,7 +353,7 @@ export default function ChatView(props: Props) {
       notify("上一条回复仍在生成，请稍候或先停止", "warn");
       return;
     }
-    setInput("");
+    if (typeof overrideText !== "string") setInput("");
     const now = new Date().toISOString();
     setMessages((prev) => [
       ...prev,
@@ -680,26 +715,68 @@ export default function ChatView(props: Props) {
               <h3 className="chat-empty-title">Only for you Bio</h3>
             </div>
           )}
-          {messages.map((m) => (
-            <div key={m.id} className={"msg " + m.role}>
-              <div className="avatar">{m.role === "user" ? "你" : "B"}</div>
-              <div className="bubble">
-                <div className="msg-meta">
-                  {m.role === "user" ? "你" : "生信科研助手"}
-                  {m.model ? " · " + m.model : ""}
-                </div>
-                {m.role === "assistant" && (m.thinking || (running && !m.content)) && (
-                  <details className="thinking" open={running && !m.content}>
-                    <summary>思维链（SSE 增量）</summary>
-                    <pre>{m.thinking || "思考中…"}</pre>
-                  </details>
-                )}
-                <div className="msg-content">
-                  {m.role === "assistant" ? <MarkdownView sessionId={session?.id} onSendToCoder={props.onSendToCoder} onSaveToWorkspace={saveCode} text={m.content || (running ? "正在生成…" : "")} /> : m.content}
+          {messages.map((m, idx) => {
+            const isLastAssistant = m.role === "assistant" && idx === messages.length - 1 && !running && Boolean(m.content);
+            const quickChoices = isLastAssistant ? extractQuickChoices(m.content) : [];
+            return (
+              <div key={m.id} className={"msg " + m.role}>
+                <div className="avatar">{m.role === "user" ? "你" : "B"}</div>
+                <div className="bubble">
+                  <div className="msg-meta">
+                    {m.role === "user" ? "你" : "生信科研助手"}
+                    {m.model ? " · " + m.model : ""}
+                  </div>
+                  {m.role === "assistant" && (m.thinking || (running && !m.content)) && (
+                    <details className="thinking" open={running && !m.content}>
+                      <summary>思维链（SSE 增量）</summary>
+                      <pre>{m.thinking || "思考中…"}</pre>
+                    </details>
+                  )}
+                  <div className="msg-content">
+                    {m.role === "assistant" ? <MarkdownView sessionId={session?.id} onSendToCoder={props.onSendToCoder} onSaveToWorkspace={saveCode} text={m.content || (running ? "正在生成…" : "")} /> : m.content}
+                  </div>
+                  {quickChoices.length >= 2 && (
+                    <div
+                      style={{
+                        marginTop: 12,
+                        paddingTop: 10,
+                        borderTop: "1px solid rgba(148,163,184,0.28)",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 6,
+                      }}
+                    >
+                      <div className="muted small" style={{ fontWeight: 600 }}>快捷选择（点一下直接确认，无需打字）</div>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 8 }}>
+                        {quickChoices.map((c) => (
+                          <button
+                            key={c.key}
+                            type="button"
+                            className="btn sm"
+                            style={{
+                              textAlign: "left",
+                              display: "flex",
+                              flexDirection: "column",
+                              alignItems: "flex-start",
+                              gap: 2,
+                              padding: "8px 10px",
+                              whiteSpace: "normal",
+                              height: "auto",
+                              lineHeight: 1.35,
+                            }}
+                            onClick={() => void send(`我选择方案 ${c.key}：${c.label}`)}
+                          >
+                            <span style={{ fontWeight: 600 }}>{c.key}. {c.label}</span>
+                            <span className="muted small" style={{ fontWeight: 400 }}>{c.summary}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
           <div ref={endRef} />
         </div>
 
@@ -831,7 +908,7 @@ export default function ChatView(props: Props) {
               {running ? (
                 <button className="btn danger" onClick={stop}>停止</button>
               ) : (
-                <button className="btn primary" onClick={send} disabled={!session}>发送</button>
+                <button className="btn primary" onClick={() => void send()} disabled={!session}>发送</button>
               )}
             </div>
           </div>
