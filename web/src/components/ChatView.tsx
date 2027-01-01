@@ -42,6 +42,9 @@ function fmtTime(s?: string) {
   }
 }
 
+type ChatMessage = Message & { attachments?: string[] };
+const fileBasename = (path: string) => path.split(/[\\/]/).pop() || path;
+
 export default function ChatView(props: Props) {
   const { session, sessions, models, computes, skills, notify } = props;
   const [attachments, setAttachments] = useState<string[]>([]);
@@ -83,6 +86,28 @@ export default function ChatView(props: Props) {
   }
   const uploadRef = useRef<HTMLInputElement>(null);
   const refImgUploadRef = useRef<HTMLInputElement>(null);
+  const workspaceScope = `${session?.id}:${session?.effective_work_dir || session?.work_dir}`;
+  const activeWorkspace = useRef(workspaceScope);
+  activeWorkspace.current = workspaceScope;
+  // The API returns message IDs but does not persist attachment display metadata.
+  // Keep that metadata on this device, scoped to the account and conversation.
+  const sentFiles = useRef<Record<string, Record<string, string[]>>>({});
+  function attachmentHistory(sid: string) {
+    const key = `chat-attachments:${props.user?.id ?? "local"}:${sid}`;
+    if (!sentFiles.current[key]) {
+      try {
+        const stored = JSON.parse(localStorage.getItem(key) || "{}");
+        sentFiles.current[key] = Object.fromEntries(Object.entries(stored || {}).filter(([, paths]) =>
+          Array.isArray(paths) && paths.every(p => typeof p === "string")
+        )) as Record<string, string[]>;
+      } catch { sentFiles.current[key] = {}; }
+    }
+    return { key, files: sentFiles.current[key] };
+  }
+  function withAttachments(sid: string, items: Message[]): ChatMessage[] {
+    const { files } = attachmentHistory(sid);
+    return items.map(m => m.role === "user" ? { ...m, attachments: files[m.id] || [] } : m);
+  }
   useEffect(() => { setAttachments([]); setFiles([]); setFileOpen(false); setReport(null); setRecommendations([]); }, [session?.id, session?.effective_work_dir]);
   async function loadFiles() {
     if (!session) return;
@@ -92,7 +117,18 @@ export default function ChatView(props: Props) {
   function toggleAttachment(path: string) { setAttachments(a => a.includes(path) ? a.filter(p => p !== path) : a.length < 20 ? [...a, path] : a); }
   async function uploadFile(file: File) {
     if (!session) return;
-    try { const fd = new FormData(); fd.append("file", file); const uploaded = await post<{file: {name: string; rel_path?: string}}>(`/api/files/upload?session_id=${encodeURIComponent(session.id)}`, fd); const path = uploaded.file.rel_path || ("uploads/" + uploaded.file.name); setAttachments(a => a.includes(path) || a.length >= 20 ? a : [...a,path]); await loadFiles(); setDrawerTick(n => n + 1); notify("上传成功，文件已加入引用列表（最多 20 个）", "ok"); setFileOpen(true); }
+    if (activeWorkspace.current !== workspaceScope) return;
+    if (attachments.length >= 20) { notify("最多添加 20 个附件", "warn"); return; }
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const uploaded = await post<{file: {name: string; rel_path?: string}}>(`/api/files/upload?session_id=${encodeURIComponent(session.id)}`, fd);
+      if (activeWorkspace.current !== workspaceScope) return;
+      const path = uploaded.file.rel_path || ("uploads/" + uploaded.file.name);
+      setAttachments(a => a.includes(path) || a.length >= 20 ? a : [...a, path]);
+      setDrawerTick(n => n + 1);
+      notify("已保存到当前工作区", "ok");
+    }
     catch (e: any) { notify(e.message, "bad"); }
   }
   async function uploadRefPlotImage(file: File) {
@@ -140,7 +176,7 @@ export default function ChatView(props: Props) {
   const workspaceBase = (workspacePath.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || workspacePath).replace(/^session-/, "");
   const workspaceName = workspaceBase.length > 12 ? workspaceBase.slice(0, 10) + "…" : workspaceBase;
   const workspaceButton = <button className="btn sm primary" disabled={!session} title={workspacePath} onClick={props.onOpenWorkspace} >📁 工作区 · {workspaceName}</button>;
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [running, setRunning] = useState(false);
   const [runId, setRunId] = useState("");
@@ -173,7 +209,7 @@ export default function ChatView(props: Props) {
       const st = await api<{ messages: Message[]; running: boolean; run_id: string | null; tick: number }>(
         `/api/chat/state?session_id=${encodeURIComponent(sid)}`
       );
-      setMessages(st.messages);
+      setMessages(withAttachments(sid, st.messages));
       setTick(st.tick || 0);
       if (st.running && st.run_id) {
         setRunning(true);
@@ -242,7 +278,7 @@ export default function ChatView(props: Props) {
     }
   }
 
-  function upsertAssistant(updater: (m: Message) => Message) {
+  function upsertAssistant(updater: (m: ChatMessage) => ChatMessage) {
     setMessages((prev) => {
       const next = [...prev];
       for (let i = next.length - 1; i >= 0; i--) {
@@ -295,7 +331,7 @@ export default function ChatView(props: Props) {
   async function refreshAfterRun(sid: string) {
     try {
       const r = await api<{ messages: Message[] }>(`/api/sessions/${sid}`);
-      setMessages(r.messages);
+      setMessages(withAttachments(sid, r.messages));
       setDrawerTick((n) => n + 1);
       await props.onRefreshSessions();
       await props.onRefreshUser();
@@ -356,24 +392,33 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
     }
     if (typeof overrideText !== "string") setInput("");
     const now = new Date().toISOString();
+    const sentAttachments = [...attachments];
+    const optimisticId = -Date.now();
     setMessages((prev) => [
       ...prev,
-      { id: -Date.now(), role: "user", content: text, thinking: "", created_at: now },
+      { id: optimisticId, role: "user", content: text, thinking: "", created_at: now, attachments: sentAttachments },
       { id: -Date.now() - 1, role: "assistant", content: "", thinking: "", model, created_at: now },
     ]);
     setRunning(true);
     setTick(0);
     try {
-      const r = await post<{ run_id: string }>("/api/chat", {
+      const r = await post<{ run_id: string; user_message_id: number }>("/api/chat", {
         session_id: session.id,
         message: text,
         model,
         compute,
         skills: session.selected_skills,
         agent_auto: auto,
-        attachments,
+        attachments: sentAttachments,
         use_rag: useRag,
       });
+      if (sentAttachments.length) {
+        const history = attachmentHistory(session.id);
+        history.files[r.user_message_id] = sentAttachments;
+        try { localStorage.setItem(history.key, JSON.stringify(history.files)); } catch { /* Keep in memory if storage is unavailable. */ }
+      }
+      setMessages(prev => prev.map(m => m.id === optimisticId ? { ...m, id: r.user_message_id } : m));
+      setAttachments(prev => prev.filter(path => !sentAttachments.includes(path)));
       setRunId(r.run_id);
       attachStream(r.run_id, session.id);
       props.onRefreshSessions();
@@ -736,6 +781,11 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
                   <div className="msg-content">
                     {m.role === "assistant" ? <MarkdownView sessionId={session?.id} compute={compute} onSendToCoder={props.onSendToCoder} onSaveToWorkspace={saveCode} text={m.content || (running ? "正在生成…" : "")} /> : m.content}
                   </div>
+                  {m.role === "user" && !!m.attachments?.length && (
+                    <div className="chat-attachment-chips" aria-label="本条消息的附件">
+                      {m.attachments.map(path => <span className="chat-attachment-chip" key={path} title={path}>{fileBasename(path)}</span>)}
+                    </div>
+                  )}
                   {quickChoices.length >= 2 && (
                     <div
                       style={{
@@ -827,7 +877,7 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
           </div>
 
           <div className="row wrap attachment-tools">
-            <button type="button" className="btn sm" disabled={!session} onClick={() => {setFileOpen(!fileOpen); if (!fileOpen) loadFiles();}}>📎 引用文件 · {attachments.length}/20</button>
+            <button type="button" className="btn sm" disabled={!session} onClick={() => {setFileOpen(!fileOpen); if (!fileOpen) loadFiles();}}>📎 工作区文件</button>
             <button type="button" className="btn sm" disabled={!session} onClick={() => uploadRef.current?.click()}>↑ 上传文件</button>
             <button type="button" className="btn sm primary" disabled={!session} onClick={() => refImgUploadRef.current?.click()} title="上传参考图并生成强制纯代码复现指令（严禁 AI 生图）">🎯 上传参考图（代码复现）</button>
             <input hidden type="file" ref={uploadRef} onChange={e => {const file = e.target.files?.[0]; if (file) uploadFile(file); e.target.value = "";}} />
@@ -835,26 +885,12 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
             {input.trim() && <button type="button" className="btn sm" disabled={recommendBusy} onClick={recommend}>{recommendBusy ? "推荐中…" : "✨ 推荐技能"}</button>}
           </div>
           {fileOpen && <div className="attachment-list">{files.filter(f => !/(^|[\\/])_run_[0-9a-f]{8,}\./i.test(f.path)).map(f => <label key={f.path} className="check-label"><input type="checkbox" checked={attachments.includes(f.path)} disabled={!attachments.includes(f.path) && attachments.length >= 20} onChange={() => toggleAttachment(f.path)} />{f.path}</label>)}{!files.some(f => !/(^|[\\/])_run_[0-9a-f]{8,}\./i.test(f.path)) && <div className="muted">当前工作区没有可引用文件</div>}</div>}
-          {session && attachments.some((p) => /\.(png|jpe?g|webp|gif|svg)$/i.test(p)) && (
-            <div className="chat-ref-strip">
-              {attachments
-                .filter((p) => /\.(png|jpe?g|webp|gif|svg)$/i.test(p))
-                .map((p) => {
-                  const raw = `/api/files/raw?session_id=${encodeURIComponent(session.id)}&path=${encodeURIComponent(p)}`;
-                  return (
-                    <div key={p} className="chat-ref-thumb">
-                      <a href={raw} target="_blank" rel="noreferrer"><img src={raw} alt={p} /></a>
-                      <div>
-                        <div className="mono small">{p}</div>
-                        <span className="muted small">参考图 · 纯代码复现</span>
-                      </div>
-                      <button type="button" className="btn sm" onClick={() => toggleAttachment(p)} title="移除">×</button>
-                    </div>
-                  );
-                })}
-            </div>
-          )}
-          <div className="row wrap">{attachments.map(path => <button type="button" className="chip-btn on" key={path} onClick={() => toggleAttachment(path)} title="移除附件">{path} ×</button>)}</div>
+          {!!attachments.length && <div className="chat-attachment-chips" aria-label="待发送附件">
+            {attachments.map(path => <span className="chat-attachment-chip" key={path} title={path}>
+              <span className="chat-attachment-name">{fileBasename(path)}</span>
+              <button type="button" className="chat-attachment-remove" onClick={() => toggleAttachment(path)} aria-label={`移除附件 ${fileBasename(path)}`}>×</button>
+            </span>)}
+          </div>}
           <div className="row wrap">{recommendations.map(s => <button type="button" className={"chip-btn" + (session?.selected_skills.includes(s.id) ? " on" : "")} key={s.id} title={s.description} onClick={() => props.onToggleSkill(s.id)}>{session?.selected_skills.includes(s.id) ? "✓ " : "+ "}{s.name} · {s.matched_terms.join("、")}</button>)}</div>
           <textarea
             className="composer-input"
@@ -870,14 +906,14 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
               if (!el) return;
               if (!input) el.style.height = "48px";
             }}
-            placeholder="描述你的分析需求，或直接上传数据路径 / Ctrl+V 粘贴截图（AI 将逐步引导确认）…"
+            placeholder="描述分析需求，或 Ctrl+V 粘贴文件…"
             onPaste={(e) => {
-              const items = Array.from(e.clipboardData?.items || []);
-              const imgItem = items.find((it) => it.type.startsWith("image/"));
-              if (imgItem && session) {
+              const pastedFiles = Array.from(e.clipboardData.files);
+              if (pastedFiles.length && session) {
                 e.preventDefault();
-                const file = imgItem.getAsFile();
-                if (file) void uploadFile(file);
+                void (async () => {
+                  for (const file of pastedFiles) await uploadFile(file);
+                })();
               }
             }}
             onKeyDown={(e) => {

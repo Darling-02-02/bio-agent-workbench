@@ -287,7 +287,7 @@ export default function WorkspaceDrawer({
       <div className="drawer-head">
         <div className="drawer-tabs">
           <button type="button" className={"chip-btn" + (tab === "local" ? " on" : "")} onClick={() => setTab("local")}>
-            📁 本机
+            📁 工作区
           </button>
           <button type="button" className={"chip-btn" + (tab === "ssh" ? " on" : "")} onClick={() => setTab("ssh")}>
             🖥 SSH
@@ -358,7 +358,7 @@ export default function WorkspaceDrawer({
                         <button
                           type="button"
                           className={"icon-btn" + (attached ? " on" : "")}
-                          title={attached ? "取消引用" : "引用到对话"}
+                          title={attached ? "移除附件" : "添加到对话附件"}
                           onClick={() => onToggleAttachment(f.normPath)}
                         >
                           📎

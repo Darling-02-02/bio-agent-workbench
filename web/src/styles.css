@@ -1187,6 +1187,12 @@ details[open]>summary { margin-bottom:16px; }
 .provider-settings { margin:16px 0; }
 .provider-list { margin:12px 0; }
 .attachment-tools { margin:8px 0; }
+.chat-attachment-chips { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0; }
+.chat-attachment-chip { display:inline-flex; align-items:center; gap:6px; max-width:100%; padding:3px 8px; border:1px solid var(--line); border-radius:6px; background:var(--panel2); font-size:12px; line-height:20px; overflow-wrap:anywhere; }
+.chat-attachment-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.chat-attachment-remove { flex-shrink:0; border:0; padding:0 2px; background:transparent; color:var(--dim); font-size:16px; line-height:20px; cursor:pointer; }
+.chat-attachment-remove:hover { color:var(--text); }
+.chat-attachment-remove:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:2px; }
 .attachment-list { display:flex; flex-direction:column; max-height:200px; overflow:auto; padding:10px; border:1px solid var(--line); border-radius:8px; }
 .enhancement-modal-backdrop { position:fixed; inset:0; z-index:150; background:rgba(0,0,0,.5); display:flex; align-items:center; justify-content:center; padding:24px; }
 .enhancement-modal { width:min(1000px,96vw); max-height:90vh; overflow:auto; }
