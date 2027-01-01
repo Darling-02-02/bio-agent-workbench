@@ -658,6 +658,39 @@ export default function SshWorkbench({
                           {probe.guards.mamba ? "mamba 可用" : probe.guards.conda ? "conda 可用" : "conda 未装"}
                         </span>
                         <span className={"chip " + (probe.guards.docker ? "ok" : "")}>docker {probe.guards.docker ? "可用" : "未装"}</span>
+                        {(!probe.guards.uv || !(probe.guards.conda || probe.guards.mamba) || !probe.guards.docker) && (
+                          <button
+                            type="button"
+                            className="btn sm primary"
+                            onClick={() => {
+                              const missing: string[] = [];
+                              if (!probe.guards?.uv) missing.push("uv");
+                              if (!(probe.guards?.conda || probe.guards?.mamba)) missing.push("conda/miniforge");
+                              if (!probe.guards?.docker) missing.push("docker（仅说明权限/安装建议，不改动系统级服务）");
+                              const guard = probe.guards?.hdd_run ? "hdd_run" : probe.guards?.ionice ? "ionice -c 3 nice -n 15" : "nice -n 15";
+                              const msg =
+                                `请帮我在远端 SSH 主机「${host?.name || id}」（${host?.username || ""}@${host?.host || ""}:${host?.port || 22}）上准备生信独立运行环境并创建工作台：\n` +
+                                `- 探测到缺少：${missing.join("、")}\n` +
+                                `- 已有：${[probe.guards?.uv ? "uv" : "", probe.guards?.mamba ? "mamba" : probe.guards?.conda ? "conda" : "", probe.guards?.docker ? "docker" : ""].filter(Boolean).join("、") || "无"}\n` +
+                                `- 硬件概览：${probe.system.cpu || "—"} 核 / ${probe.system.memory || "—"} / ${probe.system.gpu || "无 GPU"}\n` +
+                                `请按安全规范分步向我确认：\n` +
+                                `1) 先问我允许写入的目标工作目录（例如 ~/bio_work）；\n` +
+                                `2) 确认只在用户目录与独立环境内安装（推荐优先安装轻量 uv 或 Miniforge，严禁碰系统目录和其他用户文件），并全程用 ${guard} 单任务串行执行；\n` +
+                                `3) 安装完成后做只读自检，再同步回当前对话准备后续上游→下游 SOP 流程。`;
+                              if (sendToChat) {
+                                sendToChat(msg);
+                                notify("已将环境创建任务同步到对话", "ok");
+                              } else {
+                                navigator.clipboard?.writeText(msg).then(
+                                  () => notify("已复制环境创建指令，请粘贴到对话中发送", "ok"),
+                                  () => notify("未能直接发送，请手动切换到对话页", "bad")
+                                );
+                              }
+                            }}
+                          >
+                            一键创建缺失环境并同步对话
+                          </button>
+                        )}
                       </div>
                     )}
                     <div className="stat-grid">
