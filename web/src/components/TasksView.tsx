@@ -215,6 +215,54 @@ export default function TasksView({ notify }: { notify: (text: string, type?: To
   const qcEntries = meta?.qcSummary ? Object.entries(meta.qcSummary) : [];
   const catalogInputs = catalogItem?.inputs || [];
 
+  const ZH_LABEL: Record<string, string> = {
+    n_cells_input: "输入细胞数",
+    n_cells_passed: "通过质控细胞",
+    n_cells_filtered: "过滤细胞数",
+    n_mitochondrial_genes: "线粒体基因数",
+    n_hvg: "高变基因数",
+    n_genes_input: "输入基因数",
+    n_genes_tested: "纳入检验基因数",
+    n_samples: "样本数",
+    up: "上调基因",
+    down: "下调基因",
+    selected_genes: "入选基因数",
+    tested_pathways: "检验通路数",
+    significant_pathways: "显著通路数",
+    background_size: "背景基因数",
+    random_seed: "随机种子",
+    marker_method: "差异检验方法",
+    pca_explained_variance_pct: "PCA 方差占比",
+    cluster_sizes: "各群细胞数",
+    min_genes: "最少基因数",
+    max_mt_pct: "最大线粒体占比 (%)",
+    n_clusters: "聚类数",
+    min_count: "最小表达计数",
+    fc_cutoff: "log2FC 阈值",
+    padj_cutoff: "校正 P 值阈值",
+    top_label_n: "标注基因数",
+    top_n: "展示通路数",
+    split_method: "分组方法",
+  };
+  const labelOf = (k: string) => ZH_LABEL[k] || k;
+  const isBulky = (k: string, v: unknown) => {
+    if (k === "cell_clusters" || k === "library_sizes" || k === "sample_correlation") return true;
+    if (Array.isArray(v)) return v.length > 8;
+    if (isRecord(v)) return Object.keys(v).length > 10;
+    return String(v ?? "").length > 140;
+  };
+  const fmtHuman = (k: string, v: unknown): string => {
+    if (k === "pca_explained_variance_pct" && Array.isArray(v)) {
+      return v.slice(0, 4).map((n, i) => `PC${i + 1} ${Number(n).toFixed(1)}%`).join(" · ");
+    }
+    if (k === "cluster_sizes" && isRecord(v)) {
+      return Object.entries(v).map(([ck, cv]) => `${ck}: ${cv}`).join(" · ");
+    }
+    return fmtValue(v);
+  };
+  const qcCompact = qcEntries.filter(([k, v]) => !isBulky(k, v));
+  const qcBulky = qcEntries.filter(([k, v]) => isBulky(k, v));
+
   return (
     <div className="page tasks-page">
       <div className="page-head">
@@ -391,7 +439,7 @@ export default function TasksView({ notify }: { notify: (text: string, type?: To
                   <>
                     <div className="task-kv-grid">
                       {paramEntries.map(([k, v]) => (
-                        <MetaKv key={`param-${k}`} k={k} v={fmtValue(v)} />
+                        <MetaKv key={`param-${k}`} k={labelOf(k)} v={fmtHuman(k, v)} />
                       ))}
                     </div>
                     {catalogItem && !meta.parameters && (
@@ -408,12 +456,30 @@ export default function TasksView({ notify }: { notify: (text: string, type?: To
               <section className="task-section">
                 <h4>Manifest / QC 摘要</h4>
                 {qcEntries.length > 0 || meta.manifestPath ? (
-                  <div className="task-kv-grid">
-                    {meta.manifestPath && <MetaKv k="manifest_path" v={meta.manifestPath} />}
-                    {qcEntries.map(([k, v]) => (
-                      <MetaKv key={`qc-${k}`} k={k} v={fmtValue(v)} />
-                    ))}
-                  </div>
+                  <>
+                    <div className="task-kv-grid">
+                      {qcCompact.map(([k, v]) => (
+                        <MetaKv key={`qc-${k}`} k={labelOf(k)} v={fmtHuman(k, v)} />
+                      ))}
+                    </div>
+                    {(qcBulky.length > 0 || meta.manifestPath) && (
+                      <details className="task-log-details" style={{ marginTop: 10 }}>
+                        <summary>
+                          查看完整明细（{meta.manifestPath ? `manifest 清单` : ""}{meta.manifestPath && qcBulky.length > 0 ? " · " : ""}{qcBulky.length > 0 ? `${qcBulky.length} 项明细字段` : ""}）
+                        </summary>
+                        <div className="task-kv-grid" style={{ marginTop: 8 }}>
+                          {meta.manifestPath && <MetaKv k="Manifest 路径" v={meta.manifestPath} />}
+                          {qcBulky.map(([k, v]) => (
+                            <MetaKv
+                              key={`qc-b-${k}`}
+                              k={k}
+                              v={isRecord(v) ? `共 ${Object.keys(v).length} 条记录（详见 TSV / manifest 文件）` : Array.isArray(v) ? `共 ${v.length} 项` : fmtValue(v)}
+                            />
+                          ))}
+                        </div>
+                      </details>
+                    )}
+                  </>
                 ) : (
                   <p className="task-empty-note">该任务未生成 manifest 或 QC 摘要。</p>
                 )}
