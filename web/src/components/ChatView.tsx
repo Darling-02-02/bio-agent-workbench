@@ -307,35 +307,35 @@ export default function ChatView(props: Props) {
 function extractQuickChoices(text: string): { key: string; label: string; summary: string }[] {
   if (!text) return [];
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  // Look at the trailing section first (up to last 28 non-empty lines)
-  const tail = lines.slice(-28);
+  const tail = lines.slice(-24);
   const re = /^(?:[-*]\s*)?(?:\*\*)?(?:选项\s*)?([1-9]|[A-F])[\.\)、\):：]\s*(.+)$/;
-  const raw: { key: string; body: string }[] = [];
+  const raw: { key: string; isAlpha: boolean; body: string }[] = [];
   for (const line of tail) {
     const m = line.match(re);
     if (m) {
-      const body = m[2].replace(/\*\*/g, "").replace(/`/g, "").replace(/^\s+|\s+$/g, "");
+      const body = m[2].replace(/\*\*/g, "").replace(/`/g, "").trim();
       if (body.length >= 3 && body.length <= 220) {
-        raw.push({ key: m[1], body });
+        raw.push({ key: m[1], isAlpha: /^[A-F]$/.test(m[1]), body });
       }
     }
   }
   if (raw.length < 2) return [];
-  // Keep only the last contiguous-like block of up to 6 options with distinct keys
+  // Only take the final contiguous group of the same key kind (all A/B/C or all 1/2/3)
+  const wantAlpha = raw[raw.length - 1].isAlpha;
   const seen = new Set<string>();
   const picked: { key: string; label: string; summary: string }[] = [];
-  for (let i = raw.length - 1; i >= 0 && picked.length < 6; i--) {
+  for (let i = raw.length - 1; i >= 0 && picked.length < 4; i--) {
     const item = raw[i];
+    if (item.isAlpha !== wantAlpha) break;
     if (seen.has(item.key)) break;
     seen.add(item.key);
     const parts = item.body.split(/[：:——\-]{1,2}/);
     const rawLabel = (parts[0] || item.body).trim();
     const label = rawLabel.length > 20 ? rawLabel.slice(0, 18) + "…" : rawLabel;
-    const rest = parts.slice(1).join("：").trim();
-    const summarySrc = rest || item.body;
-    const summary = summarySrc.length > 54 ? summarySrc.slice(0, 52) + "…" : summarySrc;
-    picked.unshift({ key: item.key, label, summary });
+    picked.unshift({ key: item.key, label, summary: "" });
   }
+  // Reject form fill-in fields ending with a trailing colon
+  if (picked.every((p) => p.label.length <= 6 && /[址口名式录径]$/.test(p.label))) return [];
   return picked.length >= 2 ? picked : [];
 }
 
