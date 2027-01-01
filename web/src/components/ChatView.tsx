@@ -870,14 +870,14 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
               if (!el) return;
               if (!input) el.style.height = "48px";
             }}
-            placeholder="描述你的分析需求，或直接上传数据路径 / Ctrl+V 粘贴参考图（AI 将逐步引导确认）…"
+            placeholder="描述你的分析需求，或直接上传数据路径 / Ctrl+V 粘贴截图（AI 将逐步引导确认）…"
             onPaste={(e) => {
               const items = Array.from(e.clipboardData?.items || []);
               const imgItem = items.find((it) => it.type.startsWith("image/"));
               if (imgItem && session) {
                 e.preventDefault();
                 const file = imgItem.getAsFile();
-                if (file) void uploadRefPlotImage(file);
+                if (file) void uploadFile(file);
               }
             }}
             onKeyDown={(e) => {
