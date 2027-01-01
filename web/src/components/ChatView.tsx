@@ -330,8 +330,9 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
     if (seen.has(item.key)) break;
     seen.add(item.key);
     const parts = item.body.split(/[：:——\-]{1,2}/);
-    const rawLabel = (parts[0] || item.body).trim();
-    const label = rawLabel.length > 20 ? rawLabel.slice(0, 18) + "…" : rawLabel;
+    const cleaned = (parts[0] || item.body).replace(/[（(][^）)]*[）)]?.*$/, "").trim();
+    const base = cleaned || (parts[0] || item.body).trim();
+    const label = base.length > 14 ? base.slice(0, 12) + "…" : base;
     picked.unshift({ key: item.key, label, summary: "" });
   }
   // Reject form fill-in fields ending with a trailing colon
