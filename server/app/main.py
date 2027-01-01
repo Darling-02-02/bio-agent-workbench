@@ -2086,6 +2086,48 @@ async def coder_run(request: Request, payload: dict = Body(...), user=Depends(au
     compute = str(payload.get("compute") or "local")
     if compute.startswith("ssh:"):
         remote_id = compute[4:]
+    # Auto-route `scp [-r] ... [user@]host:/remote/dir` (with optional leading `cd "<local_dir>"`) via saved SFTP/SSH credentials
+    m_scp = re.search(r'(?:^|\n|&&|;)\s*scp\s+(?:-\S+\s+)*(.+?)\s+(?:([^@\s]+)@)?([^\s:]+):([^\s"\']+)', code.strip())
+    if m_scp and language in ("powershell", "pwsh", "ps1", "bash", "sh", "shell", "cmd", "bat"):
+        src_tokens_raw, u_scp, h_scp, remote_root = m_scp.group(1).strip(), (m_scp.group(2) or ""), m_scp.group(3), m_scp.group(4).rstrip("/")
+        matched_host = next((sh for sh in ssh_manager.list_hosts(conn).get("hosts") or [] if sh.get("host") == h_scp and (not u_scp or sh.get("username") == u_scp)), None)
+        if matched_host:
+            m_cd = re.search(r'^\s*cd\s+(?:"([^"]+)"|\'([^\']+)\'|([^\r\n;]+))', code.strip())
+            base_dir = Path((m_cd.group(1) or m_cd.group(2) or m_cd.group(3)).strip()) if m_cd else ws
+            if not base_dir.is_absolute():
+                base_dir = (ws / base_dir).resolve()
+            uploaded, failed = [], []
+            src_tokens = [tok.strip("\"'") for tok in re.findall(r'"[^"]+"|\'[^\']+\'|\S+', src_tokens_raw)]
+            for tok in src_tokens:
+                lp = Path(tok) if Path(tok).is_absolute() else (base_dir / tok)
+                if lp.is_file():
+                    pairs = [(lp, remote_root)]
+                elif lp.is_dir():
+                    pairs = [(f, f"{remote_root}/{tok.rstrip('/\\\\')}/{f.parent.relative_to(lp).as_posix()}".rstrip("/.")) for f in sorted(lp.rglob("*")) if f.is_file()]
+                else:
+                    failed.append(f"找不到本地路径: {tok}")
+                    continue
+                made_dirs = set()
+                for fpath, rdir in pairs:
+                    rdir = rdir.rstrip("/")
+                    if rdir not in made_dirs:
+                        await ssh_manager.exec_host(conn, matched_host["id"], f"mkdir -p '{rdir}'", 20)
+                        made_dirs.add(rdir)
+                    try:
+                        await ssh_manager.upload_to_host(conn, matched_host["id"], fpath, rdir)
+                        uploaded.append(f"{fpath.name} -> {rdir}/{fpath.name}")
+                    except Exception as exc:
+                        failed.append(f"{fpath.name}: {exc}")
+            duration = f"{(time.perf_counter() - t0):.1f}s"
+            ok_scp = bool(uploaded) and not failed
+            out_txt = "\n".join([f"已通过 SFTP 自动免密上传 {len(uploaded)} 个文件到 {matched_host['name']}:{remote_root}", *uploaded])
+            err_txt = "\n".join(failed)
+            conn.execute(
+                "UPDATE tasks SET status=?, finished_at=?, duration=?, log=? WHERE id=?",
+                ("成功" if ok_scp else "失败", db.now(), duration, (out_txt + ("\n" + err_txt if err_txt else ""))[:20000], task_id),
+            )
+            conn.commit()
+            return {"ok": ok_scp, "exit_code": 0 if ok_scp else 1, "stdout": out_txt, "stderr": err_txt, "duration_ms": int((time.perf_counter()-t0)*1000), "cwd": str(base_dir), "task_id": task_id, "artifacts": []}
     # Auto-route & unwrap bare `ssh user@host` or `ssh user@host "cmd"` whether on local or already on ssh:*
     if language in ("powershell", "pwsh", "ps1", "bash", "sh", "shell", "cmd", "bat"):
         m_ssh = re.match(r'^\s*ssh\s+(?:-\S+\s+)*?(?:([^@\s]+)@)?([^\s"\']+)(?:\s+(?:"([\s\S]*?)"|\'([\s\S]*?)\'|(.+)))?\s*$', code.strip())
