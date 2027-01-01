@@ -2086,6 +2086,18 @@ async def coder_run(request: Request, payload: dict = Body(...), user=Depends(au
     compute = str(payload.get("compute") or "local")
     if compute.startswith("ssh:"):
         remote_id = compute[4:]
+    # Auto-route bare `ssh user@host "cmd"` through saved SSH host credentials (no password prompt!)
+    if not remote_id and language in ("powershell", "pwsh", "ps1", "bash", "sh", "shell", "cmd", "bat"):
+        m_ssh = re.match(r'^\s*ssh\s+(?:-\S+\s+)*?(?:([^@\s]+)@)?([^\s"\']+)\s+(?:"([\s\S]*?)"|\'([\s\S]*?)\'|(.+))\s*$', code.strip())
+        if m_ssh:
+            u_match, h_match = (m_ssh.group(1) or ""), m_ssh.group(2)
+            inner_cmd = (m_ssh.group(3) or m_ssh.group(4) or m_ssh.group(5) or "").strip()
+            for sh in ssh_manager.list_hosts(conn).get("hosts") or []:
+                if sh.get("host") == h_match and (not u_match or sh.get("username") == u_match):
+                    remote_id = sh["id"]
+                    code = inner_cmd
+                    language = "bash"
+                    break
     if remote_id:
         host = ssh_manager.find_host(conn, remote_id)
         if not host: raise HTTPException(404, "SSH host not found")
