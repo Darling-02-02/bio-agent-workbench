@@ -130,16 +130,10 @@ function CodeBlock({ language, code: initialCode, sessionId, compute, onSendToCo
 
   async function execCommand(cmdText: string, langToUse = execLang) {
     if (!sessionId || running || !cmdText.trim()) return;
-    const isBareSsh = (!compute || compute === "local") && /^\s*(ssh|scp)\s+/m.test(cmdText);
     const id = Date.now() + Math.floor(Math.random() * 1000);
     setEntries((prev) => [
       ...prev,
-      {
-        id,
-        cmd: cmdText,
-        output: isBareSsh ? "[提示] 若主机为密码登录，非交互终端可能卡住等待密码；建议将顶部「算力」切到对应 SSH 主机后直接运行远端命令。\n" : "",
-        running: true,
-      },
+      { id, cmd: cmdText, output: "", running: true },
     ]);
     const ctrl = new AbortController();
     setAbortCtrl(ctrl);
