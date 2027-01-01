@@ -728,9 +728,9 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
                     {m.model ? " · " + m.model : ""}
                   </div>
                   {m.role === "assistant" && (m.thinking || (running && !m.content)) && (
-                    <details className="thinking" open={running && !m.content}>
-                      <summary>思维链（SSE 增量）</summary>
-                      <pre>{m.thinking || "思考中…"}</pre>
+                    <details className="thinking">
+                      <summary>{running && !m.content ? "正在思考…" : "查看思考过程"}</summary>
+                      <pre style={{ maxHeight: 160, overflow: "auto" }}>{m.thinking || "思考中…"}</pre>
                     </details>
                   )}
                   <div className="msg-content">
