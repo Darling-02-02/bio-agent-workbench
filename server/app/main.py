@@ -2086,8 +2086,8 @@ async def coder_run(request: Request, payload: dict = Body(...), user=Depends(au
     compute = str(payload.get("compute") or "local")
     if compute.startswith("ssh:"):
         remote_id = compute[4:]
-    # Auto-route bare `ssh user@host` or `ssh user@host "cmd"` through saved SSH host credentials (no password prompt!)
-    if not remote_id and language in ("powershell", "pwsh", "ps1", "bash", "sh", "shell", "cmd", "bat"):
+    # Auto-route & unwrap bare `ssh user@host` or `ssh user@host "cmd"` whether on local or already on ssh:*
+    if language in ("powershell", "pwsh", "ps1", "bash", "sh", "shell", "cmd", "bat"):
         m_ssh = re.match(r'^\s*ssh\s+(?:-\S+\s+)*?(?:([^@\s]+)@)?([^\s"\']+)(?:\s+(?:"([\s\S]*?)"|\'([\s\S]*?)\'|(.+)))?\s*$', code.strip())
         if m_ssh:
             u_match, h_match = (m_ssh.group(1) or ""), m_ssh.group(2)
@@ -2099,6 +2099,8 @@ async def coder_run(request: Request, payload: dict = Body(...), user=Depends(au
                     language = "bash"
                     break
     if remote_id:
+        if language in ("powershell", "pwsh", "ps1", "shell", "cmd", "bat", "sh"):
+            language = "bash"
         host = ssh_manager.find_host(conn, remote_id)
         if not host: raise HTTPException(404, "SSH host not found")
         if language not in ("python","r","bash","javascript","js"): raise HTTPException(400,"Unsupported remote language")
