@@ -137,7 +137,8 @@ export default function ChatView(props: Props) {
   }
   async function copyText(text: string) { try { await navigator.clipboard.writeText(text); notify("已复制", "ok"); } catch { notify("复制失败，请检查剪贴板权限", "bad"); } }
   const workspacePath = session?.effective_work_dir || session?.work_dir || "默认工作区";
-  const workspaceName = workspacePath.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || workspacePath;
+  const workspaceBase = (workspacePath.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || workspacePath).replace(/^session-/, "");
+  const workspaceName = workspaceBase.length > 12 ? workspaceBase.slice(0, 10) + "…" : workspaceBase;
   const workspaceButton = <button className="btn sm primary" disabled={!session} title={workspacePath} onClick={props.onOpenWorkspace} >📁 工作区 · {workspaceName}</button>;
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");

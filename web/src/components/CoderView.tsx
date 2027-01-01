@@ -416,7 +416,13 @@ ${f.result.stderr}`);
         <div className="row wrap">
           <span className="chip">会话：{session?.title || "—"}</span>
           <span className="chip" title={session?.effective_work_dir || ""}>
-            工作区：{session?.effective_work_dir || `server/data/workspaces/session-${session?.id?.slice(0, 8) || "…"}`}
+            工作区：{(() => {
+              const raw = session?.effective_work_dir || "";
+              const base = raw.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "";
+              if (!base) return session?.id ? session.id.slice(0, 8) : "默认";
+              const short = base.replace(/^session-/, "");
+              return short.length > 14 ? short.slice(0, 12) + "…" : short;
+            })()}
           </span>
           {onOpenWorkspace && (
             <button type="button" className="btn sm" onClick={onOpenWorkspace} disabled={!session}>指定工作区</button>
