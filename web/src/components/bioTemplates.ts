@@ -1833,10 +1833,11 @@ print(f"Saved: results/protein_hydropathy_domain.png / .svg | MW={mw_kda:.1f} kD
     title: "进化树 + 序列保守性 / Motif 结构联合图",
     category: "蛋白理化与进化",
     language: "python",
-    summary: "基于多序列比对计算一致性距离与 UPGMA 进化树，联动展示逐位点保守性曲线、Motif 区段与按氨基酸性质着色的比对矩阵。",
+    summary: "基于多序列比对计算一致性距离，并按 MEGA 中的 UPGMA 法构建进化树（也可在 MEGA 中改用 NJ / ML / MP 法建树），联动展示逐位点保守性曲线、Motif 区段与按氨基酸性质着色的比对矩阵。",
     tutorial: [
       "适用场景：直系同源基因/蛋白进化关系、保守基序与功能位点展示（TP53 DNA 结合域示例）。",
       "替换自己的数据：将 MSA 列表替换为你的 aligned FASTA（所有序列必须等长），Motif 与保守位点会自动识别。",
+      "建树提示：示例用一致性距离 + UPGMA；正式分析可在 MEGA 中按邻接法（NJ）、最大似然法（ML）、最大简约法（MP）或 UPGMA 建树并导出 Newick 后替换示例树。",
       "规范提示：一致性距离 = 1 − 相同位点比例；Motif 以 0.95 保守性阈值合并短 gap 后取最长区段。",
     ],
     code: `import os
@@ -1913,7 +1914,7 @@ motifs = [m for m in merged if m[1] - m[0] >= 4]
 motifs = sorted(motifs, key=lambda m: m[1] - m[0], reverse=True)[:3]
 motifs = sorted(motifs, key=lambda m: m[0])
 
-# === 3. 进化树（基于比对的一致性距离 + UPGMA）===
+# === 3. 进化树（基于比对的一致性距离 + UPGMA，相当于 MEGA 的 UPGMA 法）===
 ident = np.zeros((n_seq, n_seq))
 for i in range(n_seq):
     for j in range(n_seq):
@@ -2130,13 +2131,13 @@ print("Saved: results/radar_multiomics.png / .svg")
   },
   {
     id: "itol_circular_tree",
-    title: "iTOL 环形进化树 + 外圈色带与丰度柱（Circular Tree）",
+    title: "环形系统发育树 + 外圈色带与丰度柱（Circular Tree）",
     category: "蛋白理化与进化",
     language: "python",
-    summary: "结合进化地位、分组色带与外圈相对丰度柱状图的顶刊环形树，可与上方交互式 iTOL 进化树工作台联动，导出可编辑 SVG。",
+    summary: "结合进化地位、分组色带与外圈相对丰度柱状图的顶刊环形树示例；正式分析可在 MEGA 中用 NJ / ML / MP / UPGMA 建树后按其拓扑替换示例数据，并导出可编辑 SVG。",
     tutorial: [
       "适用场景：16S/宏基因组 OTU 代表序列系统发育树、基因家族进化树 + 表达量/丰度外圈注释。",
-      "也可直接使用本页上方的「🌳 iTOL 进化树工作台」交互编辑 Newick、配色与导出可直接拖进 https://itol.embl.de/ 的标准注释包。",
+      "建树建议：正式分析先在 MEGA 中选择邻接法（NJ）、最大似然法（ML）、最大简约法（MP）或 UPGMA 构建进化树并导出 Newick，再把拓扑与分组配色映射到本图。",
       "输出格式：results/itol_circular_tree.svg（可编辑矢量）+ results/itol_circular_tree.png（300 dpi）。",
     ],
     code: `import os, numpy as np, matplotlib
@@ -2165,7 +2166,7 @@ for ang, col, ab, lbl in zip(angs, cols, abund, leaves):
     if ha == "right": rot += 180
     ax.text(1.38 * np.cos(ang), 1.38 * np.sin(ang), lbl, rotation=rot, rotation_mode="anchor", ha=ha, va="center", fontsize=8, fontweight="bold", color="#0f172a")
 ax.set_aspect("equal"); ax.set_xlim(-1.9, 1.9); ax.set_ylim(-1.7, 1.7); ax.axis("off")
-ax.set_title("Circular Phylogenetic Tree + iTOL Rings", fontweight="bold", pad=8)
+ax.set_title("Circular Phylogenetic Tree + Annotation Rings", fontweight="bold", pad=8)
 plt.tight_layout()
 fig.savefig("results/itol_circular_tree.png", dpi=300, facecolor="white")
 fig.savefig("results/itol_circular_tree.svg", facecolor="white")

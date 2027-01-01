@@ -292,8 +292,273 @@ def _h(value):
     return html.escape(str(value), quote=True)
 
 
-def _html_table(columns, rows):
-    return "<div class='table-wrap'><table><thead><tr>" + "".join(f"<th>{_h(c)}</th>" for c in columns) + "</tr></thead><tbody>" + "".join("<tr>" + "".join(f"<td>{_h(c)}</td>" for c in row) + "</tr>" for row in rows) + "</tbody></table></div>"
+def _fmt_number(value):
+    if isinstance(value, float):
+        text = f"{value:.4f}".rstrip("0").rstrip(".")
+        return text or "0"
+    return str(value)
+
+
+def _fmt_bytes(size):
+    try:
+        amount = float(size)
+    except (TypeError, ValueError):
+        return str(size)
+    for unit in ("B", "KB", "MB", "GB"):
+        if amount < 1024 or unit == "GB":
+            return f"{amount:.0f} {unit}" if unit == "B" else f"{amount:.1f} {unit}"
+        amount /= 1024
+    return f"{amount:.1f} GB"
+
+
+def _humanize(key):
+    text = re.sub(r"[_\-]+", " ", str(key)).strip()
+    return text[:1].upper() + text[1:] if text else str(key)
+
+
+def _is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _short(value, limit=200):
+    text = value if isinstance(value, str) else _json(value)
+    text = text.replace("\r", " ").replace("\n", " ").strip()
+    return text if len(text) <= limit else text[:limit] + "\u2026"
+
+
+_NUMERIC_CELL = re.compile(r"[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?%?")
+_SCALAR_CELL = re.compile(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?%?")
+_HEX_CELL = re.compile(r"[0-9a-fA-F]{16,}")
+
+
+def _cell_class(value):
+    text = str(value).strip()
+    if _NUMERIC_CELL.fullmatch(text) or _SCALAR_CELL.fullmatch(text):
+        return " class='num'"
+    if _HEX_CELL.fullmatch(text):
+        return " class='mono'"
+    return ""
+
+
+def _html_table(columns, rows, caption=None):
+    head = "".join(f"<th>{_h(column)}</th>" for column in columns)
+    body = "".join("<tr>" + "".join(f"<td{_cell_class(cell)}>{_h(cell)}</td>" for cell in row) + "</tr>" for row in rows)
+    cap = f"<caption>{_h(caption)}</caption>" if caption else ""
+    return "<div class='table-wrap'><table>" + cap + "<thead><tr>" + head + "</tr></thead><tbody>" + body + "</tbody></table></div>"
+
+
+def _kpi_cards(e):
+    """Scalar counts and declared thresholds only; never a raw JSON blob."""
+    cards = [("Figures", len(e["figures"]), "embedded artifacts"),
+             ("Result tables", len(e["tables"]), "previewed below"),
+             ("Analysis scripts", len(e["scripts"]), "retained sources"),
+             ("SOP manifests", len(e["manifests"]), "declared records")]
+    for manifest in e["manifests"]:
+        qc = manifest.get("qc_summary")
+        if isinstance(qc, dict):
+            for key, value in qc.items():
+                if _is_number(value) and len(cards) < 12:
+                    cards.append((_humanize(key), _fmt_number(value), "manifest QC summary"))
+        parameters = manifest.get("parameters")
+        if isinstance(parameters, dict):
+            for key, value in parameters.items():
+                if _is_number(value) and len(cards) < 16:
+                    cards.append((_humanize(key), _fmt_number(value), "declared parameter"))
+    return cards
+
+
+def _status(e):
+    for manifest in e["manifests"]:
+        raw = manifest.get("raw")
+        raw = raw if isinstance(raw, dict) else {}
+        qc = manifest.get("qc_summary")
+        qc = qc if isinstance(qc, dict) else {}
+        for candidate in (raw.get("status"), qc.get("status")):
+            if isinstance(candidate, str) and candidate.strip():
+                text = candidate.strip()[:60]
+                if re.search(r"fail|error|abort", text, re.I):
+                    return text, "bad"
+                if re.search(r"complete|pass|ok|success|done", text, re.I):
+                    return text, "ok"
+                return text, "neutral"
+        return "Manifest recorded", "neutral"
+    return "No manifest", "warn"
+
+
+def _qc_tables(e):
+    """Turn numeric manifest maps and vectors into small publication tables."""
+    blocks = []
+    for manifest in e["manifests"]:
+        qc = manifest.get("qc_summary")
+        if not isinstance(qc, dict):
+            continue
+        for key, value in qc.items():
+            if (isinstance(value, dict) and value and len(value) <= 60
+                    and all(_is_number(item) for item in value.values())):
+                total = sum(value.values())
+                rows = [[str(name), _fmt_number(count),
+                         (f"{count / total * 100:.1f}%" if total else "n/a")]
+                        for name, count in sorted(value.items(), key=lambda item: (-item[1], str(item[0])))]
+                blocks.append((_humanize(key), manifest["path"], ["Item", "Value", "Share"], rows, len(rows)))
+            elif (isinstance(value, list) and value and len(value) <= 24
+                  and all(_is_number(item) for item in value)):
+                rows = [[f"{key}[{index}]", _fmt_number(item)] for index, item in enumerate(value, 1)]
+                blocks.append((_humanize(key), manifest["path"], ["Component", "Value"], rows, len(rows)))
+    return blocks
+
+
+_DECODER = json.JSONDecoder()
+
+
+def _json_spans(text):
+    """Locate embedded JSON values so prose never renders as a raw dump."""
+    spans = []
+    index, length = 0, len(text)
+    while index < length:
+        if text[index] in "{[":
+            try:
+                value, end = _DECODER.raw_decode(text[index:index + 200000])
+            except (ValueError, RecursionError):
+                index += 1
+                continue
+            if isinstance(value, (dict, list)) and end >= 40:
+                spans.append((index, index + end))
+                index += end
+                continue
+        index += 1
+    return spans
+
+
+def _paragraphs(text, lang="en"):
+    text = str(text).strip()
+    text = text.lstrip(" \t\r\n.,;:，。；：、")
+    if not text:
+        return ""
+    if lang == "zh":
+        sentences = [item for item in re.split(r"(?<=[\u3002\uff01\uff1f\uff1b])", text) if item.strip()]
+        joiner = ""
+    else:
+        sentences = [item for item in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9(\[\"'])", text) if item.strip()]
+        joiner = " "
+    groups, current, size = [], [], 0
+    for sentence in sentences:
+        current.append(sentence.strip())
+        size += len(sentence)
+        if size >= 280 or len(current) >= 3:
+            groups.append(joiner.join(current))
+            current, size = [], 0
+    if current:
+        groups.append(joiner.join(current))
+    return "".join(f"<p>{_h(group)}</p>" for group in groups)
+
+
+def _prose(text, lang="en"):
+    text = str(text)
+    parts, cursor = [], 0
+    for start, end in _json_spans(text):
+        parts.append(_paragraphs(text[cursor:start], lang))
+        payload = text[start:end]
+        parts.append("<details><summary>Recorded manifest values (JSON, "
+                     f"{len(payload)} characters)</summary><pre>{_h(payload)}</pre></details>")
+        cursor = end
+    parts.append(_paragraphs(text[cursor:], lang))
+    return "".join(part for part in parts if part)
+
+
+def _record_table(records):
+    if isinstance(records, list) and records and all(isinstance(item, dict) for item in records):
+        columns = []
+        for record in records:
+            for key in record:
+                if key not in columns and len(columns) < 8:
+                    columns.append(key)
+        rows = [[_short(record.get(column, "")) for column in columns] for record in records[:25]]
+        note = f"{len(records)} record(s)" + ("" if len(records) <= 25 else "; first 25 shown")
+        return _html_table(columns, rows, caption=note)
+    return "<details><summary>Raw task records</summary><pre>" + _h(_json(records)) + "</pre></details>"
+
+
+_REPORT_CSS = """:root{
+  --navy:#0F172A;--slate:#334155;--muted:#64748B;--accent:#2563EB;--accent-soft:#EFF6FF;
+  --line:#E2E8F0;--line-soft:#F1F5F9;--card:#F8FAFC;--bg:#FFFFFF;
+  --sans:"Inter","Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,"Noto Sans",sans-serif;
+  --mono:ui-monospace,"SFMono-Regular","Cascadia Mono",Consolas,"Liberation Mono",Menlo,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--slate);font-family:var(--sans);font-size:16px;line-height:1.7;-webkit-font-smoothing:antialiased}
+.page{max-width:960px;margin:0 auto;padding:56px 32px 96px}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+.cover{border-bottom:1px solid var(--line);padding-bottom:28px}
+.eyebrow{margin:0 0 12px;font-size:12px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--accent)}
+h1{margin:0 0 10px;font-size:34px;line-height:1.2;letter-spacing:-.01em;color:var(--navy)}
+.subtitle{margin:0 0 20px;font-size:15px;color:var(--muted)}
+.meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.badge{display:inline-flex;align-items:center;padding:4px 10px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--slate);font-family:var(--mono);font-size:12px}
+.pill{display:inline-flex;align-items:center;padding:4px 12px;border:1px solid transparent;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.pill-ok{background:#ECFDF5;border-color:#A7F3D0;color:#047857}
+.pill-warn{background:#FFFBEB;border-color:#FDE68A;color:#B45309}
+.pill-bad{background:#FEF2F2;border-color:#FECACA;color:#B91C1C}
+.pill-neutral{background:var(--accent-soft);border-color:#BFDBFE;color:var(--accent)}
+nav{display:flex;flex-wrap:wrap;gap:6px 18px;padding:16px 0;border-bottom:1px solid var(--line);font-size:13px}
+nav a{color:var(--muted)}
+nav a:hover{color:var(--accent)}
+section{padding:36px 0 12px;border-bottom:1px solid var(--line-soft)}
+section:last-of-type{border-bottom:none}
+h2{display:flex;align-items:baseline;gap:12px;margin:0 0 20px;padding-bottom:12px;border-bottom:2px solid var(--navy);font-size:22px;line-height:1.3;color:var(--navy)}
+.sec-num{font-family:var(--mono);font-size:13px;font-weight:700;letter-spacing:.08em;color:var(--accent)}
+h3{margin:28px 0 10px;font-size:16px;font-weight:600;color:var(--navy)}
+h4{margin:20px 0 8px;font-size:14px;font-weight:600;color:var(--navy)}
+p{margin:0 0 14px;overflow-wrap:anywhere}
+.lead{color:var(--muted);font-size:15px}
+.quote{margin:0 0 12px;padding:2px 0 2px 16px;border-left:3px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px;margin:0 0 24px}
+.kpi{display:flex;flex-direction:column;gap:4px;padding:16px 18px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.kpi-value{font-family:var(--mono);font-size:24px;font-weight:700;line-height:1.2;color:var(--navy)}
+.kpi-label{font-size:13px;font-weight:600;color:var(--slate)}
+.kpi-hint{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.callout{margin:0 0 14px;padding:12px 16px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:8px;background:var(--card);font-size:14px}
+.callout-warn{border-left-color:#D97706;background:#FFFBEB;color:#7C2D12}
+.table-wrap{overflow-x:auto;margin:0 0 24px}
+table{width:100%;border-collapse:collapse;border-top:2px solid var(--navy);border-bottom:2px solid var(--navy);background:var(--bg);font-size:14px}
+caption{caption-side:top;padding:0 0 8px;text-align:left;font-size:12px;color:var(--muted)}
+thead th{padding:10px 12px;border-bottom:1px solid #CBD5E1;text-align:left;font-weight:600;white-space:nowrap;color:var(--navy)}
+tbody td{padding:9px 12px;border-bottom:1px solid var(--line-soft);vertical-align:top;overflow-wrap:anywhere}
+tbody tr:last-child td{border-bottom:none}
+td.num,th.num{font-family:var(--mono);text-align:right;white-space:nowrap}
+td.mono{font-family:var(--mono);font-size:12.5px;overflow-wrap:anywhere}
+figure{margin:0 0 32px;break-inside:avoid}
+.fig-frame{padding:12px;border:1px solid var(--line);border-radius:12px;background:#FFFFFF}
+figure img{display:block;max-width:100%;height:auto;margin:0 auto;border-radius:6px}
+figcaption{margin-top:10px;font-size:13px;line-height:1.6;color:var(--muted)}
+.fig-num{font-weight:700;color:var(--navy)}
+.sep{padding:0 6px;color:#CBD5E1}
+details{margin:0 0 10px;padding:2px 4px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+summary{padding:10px 12px;cursor:pointer;list-style-position:inside;font-size:13px;font-weight:600;color:var(--navy)}
+summary:hover{color:var(--accent)}
+pre{margin:0;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:#FFFFFF;font-family:var(--mono);font-size:12.5px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto}
+code{font-family:var(--mono)}
+footer{margin-top:40px;padding-top:20px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+@media (max-width:640px){
+  .page{padding:32px 18px 64px}
+  h1{font-size:26px}
+  h2{font-size:19px}
+}
+@page{size:A4;margin:16mm}
+@media print{
+  body{background:#FFFFFF;font-size:10.5pt;line-height:1.55}
+  .page{max-width:none;margin:0;padding:0}
+  nav{display:none}
+  a{color:inherit;text-decoration:none}
+  section{padding-top:0;border-bottom:none;break-before:page}
+  section:first-of-type{break-before:auto}
+  h2,h3,h4,summary{break-after:avoid}
+  figure,.kpi,.kpi-grid,.callout,table,tr{break-inside:avoid}
+  thead{display:table-header-group}
+  .table-wrap{overflow:visible}
+  pre{max-height:none;overflow:visible;font-size:8.5pt}
+}
+"""
 
 
 def _md(value):
@@ -334,47 +599,149 @@ def _image_data(path):
 
 
 def _render_html(e, methods, generated, author, root):
-    body = [f"<header><p class='eyebrow'>SCIENTIFIC DELIVERY REPORT</p><h1>{_h(e['title'])}</h1><p>{_h(author)} · {_h(generated)}</p></header>",
-            "<nav><a href='#summary'>Summary</a> · <a href='#methods'>Methods / 材料与方法</a> · <a href='#figures'>Figures</a> · <a href='#repro'>Reproducibility</a></nav>",
-            "<section id='summary'><h2>Executive Summary</h2><p>Workspace evidence inventory; conversation findings below are attributed statements and have not been independently validated.</p>",
-            f"<p>{len(e['figures'])} figures · {len(e['tables'])} tables · {len(e['scripts'])} scripts · {len(e['manifests'])} SOP manifests</p>"]
-    for label, key in (("User objectives", "objectives"), ("Assistant quantitative findings (conversation)", "findings")):
-        body.append(f"<h3>{label}</h3>" + ("".join(f"<p>{_h(x)}</p>" for x in e[key]) or "<p>None recorded.</p>"))
-    if e["tasks"]:
-        body.append("<h3>Session task records</h3><pre>" + _h(_json(e["tasks"])) + "</pre>")
-    body.append("</section><section id='methods'><h2>Methods / 材料与方法</h2>")
-    for key, title in (("methods_en", "Methods (English)"), ("methods_zh", "材料与方法（中文）"), ("data_code_availability_en", "Data and Code Availability"), ("data_code_availability_zh", "数据与代码可用性")):
-        body.append(f"<h3>{title}</h3><p lang='{'zh' if key.endswith('zh') else 'en'}'>{_h(methods[key])}</p>")
-    body.append("</section><section id='figures'><h2>Figures</h2>")
-    if not e["figures"]:
-        body.append("<p>No figures found.</p>")
-    for index, figure in enumerate(e["figures"], 1):
-        body.append("<figure>")
-        try:
-            body.append(f"<img src='{_image_data(root / figure['path'])}' alt='{_h(figure['path'])}'>")
-        except Exception as exc:
-            body.append(f"<p>Image preview unavailable: {_h(type(exc).__name__)}</p>")
-        body.append(f"<figcaption>Figure {index}. {_h(figure['path'])} · {figure['size_bytes']} bytes · Quality heuristic: {_h(figure['quality_badge'])}</figcaption></figure>")
-    body.append("</section><section><h2>Result Tables</h2>")
-    if not e["tables"]:
-        body.append("<p>No result tables found.</p>")
-    for table in e["tables"]:
-        body.append(f"<h3>{_h(table['path'])}</h3><p>{table['row_count']} rows{' (partial count)' if not table['row_count_complete'] else ''}; first five rows shown.</p>")
-        body.append(_html_table(table["columns"], table["preview"]))
-    body.append("</section><section id='repro'><h2>Reproducibility Appendix</h2><p>Input fingerprints are declarations copied from SOP manifests, not recomputed from source data.</p>")
-    body.append(_html_table(["Artifact / input", "SHA256", "Provenance"], _repro_rows(e)))
+    status_text, status_tone = _status(e)
+    runs = []
     for manifest in e["manifests"]:
-        body.append(f"<details><summary>{_h(manifest['path'])}</summary><pre>{_h(_json(manifest['raw']))}</pre></details>")
-    body.append("<h3>Code appendix</h3>")
+        raw = manifest.get("raw")
+        raw = raw if isinstance(raw, dict) else {}
+        label = raw.get("run_slug") or manifest.get("pipeline_id")
+        if label is not None and str(label) not in runs:
+            runs.append(str(label))
+    badges = []
+    if author:
+        badges.append(f"<span class='badge'>Author · {_h(author)}</span>")
+    badges.append(f"<span class='badge'>Workspace · {_h(root.name)}</span>")
+    for run in runs[:3]:
+        badges.append(f"<span class='badge'>Run · {_h(run)}</span>")
+    badges.append(f"<span class='badge'>Generated · {_h(generated)}</span>")
+    cover = ("<header class='cover'><p class='eyebrow'>Scientific delivery report</p>"
+             f"<h1>{_h(e['title'])}</h1>"
+             "<p class='subtitle'>Offline, source-grounded evidence inventory. "
+             "Artifact presence is not execution proof.</p>"
+             f"<div class='meta'><span class='pill pill-{status_tone}'>{_h(status_text)}</span>"
+             + "".join(badges) + "</div></header>")
+
+    summary = ["<p class='lead'>Counts and values below are read from files retained in the analysis workspace. "
+               "Conversation statements are attributed and have not been independently validated.</p>",
+               "<div class='kpi-grid'>" + "".join(
+                   f"<div class='kpi'><span class='kpi-value'>{_h(value)}</span>"
+                   f"<span class='kpi-label'>{_h(label)}</span>"
+                   f"<span class='kpi-hint'>{_h(hint)}</span></div>"
+                   for label, value, hint in _kpi_cards(e)) + "</div>"]
+    summary.append("<h3>User objectives</h3>" + (
+        "".join(f"<p class='quote'>{_h(item)}</p>" for item in e["objectives"])
+        or "<p class='lead'>None recorded.</p>"))
+    summary.append("<h3>Assistant quantitative findings (attributed, not validated)</h3>" + (
+        "".join(f"<p class='quote'>{_h(item)}</p>" for item in e["findings"])
+        or "<p class='lead'>None recorded.</p>"))
+    if e["tasks"]:
+        summary.append("<h3>Session task records</h3>" + _record_table(e["tasks"]))
+
+    methods_parts = []
+    for key, title, lang in (("methods_en", "Methods (English)", "en"),
+                             ("methods_zh", "材料与方法（中文）", "zh"),
+                             ("data_code_availability_en", "Data and code availability", "en"),
+                             ("data_code_availability_zh", "数据与代码可用性", "zh")):
+        methods_parts.append(f"<h3>{_h(title)}</h3>" + _prose(methods.get(key, ""), lang))
+
+    sections = [("summary", "Executive summary", "".join(summary)),
+                ("methods", "Methods / 材料与方法", "".join(methods_parts))]
+
+    qc_blocks = _qc_tables(e)
+    if qc_blocks:
+        parts = ["<p class='lead'>Values declared in the SOP run manifest; this report does not recompute them.</p>"]
+        for title, source, columns, rows, total in qc_blocks:
+            parts.append(f"<h3>{_h(title)}</h3><p class='lead'>Source: {_h(source)}</p>"
+                         + _html_table(columns, rows, caption=f"{total} recorded entries"))
+        sections.append(("qc", "Quality control detail", "".join(parts)))
+
+    parts = []
+    if not e["figures"]:
+        parts.append("<p class='lead'>No figures found within the collection scope.</p>")
+    for index, figure in enumerate(e["figures"], 1):
+        try:
+            image = (f"<div class='fig-frame'><img src='{_image_data(root / figure['path'])}' "
+                     f"alt='{_h(figure['path'])}'></div>")
+        except Exception as exc:
+            image = f"<p class='callout callout-warn'>Image preview unavailable ({_h(type(exc).__name__)}).</p>"
+        facts = [_h(figure["path"])]
+        if figure.get("width") and figure.get("height"):
+            unit = "" if figure["path"].lower().endswith(".svg") else " px"
+            facts.append(f"{_h(figure['width'])} × {_h(figure['height'])}{unit}")
+        dpi = figure.get("dpi")
+        if isinstance(dpi, list) and dpi:
+            facts.append(f"{_h(_fmt_number(dpi[0]))} dpi")
+        facts.append(_h(_fmt_bytes(figure.get("size_bytes", 0))))
+        if figure.get("svg_path"):
+            facts.append("vector SVG retained")
+        badge = str(figure.get("quality_badge", "not audited"))
+        tone = "ok" if badge == "passed" else "warn" if "review" in badge else "neutral"
+        caption = ("<figcaption><span class='fig-num'>Figure " + str(index) + ".</span> "
+                   + "<span class='sep'>·</span> ".join(facts)
+                   + f" <span class='pill pill-{tone}'>quality: {_h(badge)}</span></figcaption>")
+        parts.append("<figure>" + image + caption + "</figure>")
+    sections.append(("figures", "Figures", "".join(parts)))
+
+    parts = []
+    if not e["tables"]:
+        parts.append("<p class='lead'>No result tables found within the collection scope.</p>")
+    for table in e["tables"]:
+        parts.append(f"<h3>{_h(table['path'])}</h3>")
+        if table.get("error") or not table["columns"]:
+            parts.append("<p class='callout callout-warn'>Preview unavailable: "
+                         + _h(table.get("error") or "no columns detected") + "</p>")
+            continue
+        note = f"{table['row_count']} rows" + ("" if table["row_count_complete"] else " (partial count)")
+        parts.append(_html_table(table["columns"], table["preview"],
+                                 caption=f"{note}; first five rows shown."))
+    sections.append(("tables", "Result tables", "".join(parts)))
+
+    parts = ["<p class='lead'>Input fingerprints are declarations copied from SOP manifests, not recomputed "
+             "from source data. Script fingerprints cover the whole file unless labelled preview.</p>"]
+    rows = _repro_rows(e)
+    if rows:
+        parts.append(_html_table(["Artifact / input", "SHA256", "Provenance"], rows,
+                                 caption="Declared fingerprints"))
+    else:
+        parts.append("<p class='lead'>No fingerprints were recorded.</p>")
+    for manifest in e["manifests"]:
+        raw = manifest.get("raw")
+        raw = raw if isinstance(raw, dict) else {}
+        parts.append("<details><summary>Run manifest · " + _h(manifest["path"]) + "</summary><pre>"
+                     + _h(_json(manifest.get("raw"))) + "</pre></details>")
+        blocks = []
+        parameters = manifest.get("parameters")
+        if isinstance(parameters, dict) and parameters:
+            blocks.append("<h4>Declared parameters</h4>" + _html_table(
+                ["Parameter", "Value"], [[str(key), _short(value, 400)] for key, value in parameters.items()]))
+        versions = raw.get("package_versions")
+        if isinstance(versions, dict) and versions:
+            blocks.append("<h4>Recorded package versions</h4>" + _html_table(
+                ["Package", "Version"], [[str(key), _short(value, 400)] for key, value in versions.items()]))
+        if blocks:
+            parts.append("<details><summary>Parameters and versions · " + _h(manifest["path"])
+                         + "</summary>" + "".join(blocks) + "</details>")
+    parts.append("<h3>Code appendix</h3>")
     if not e["scripts"]:
-        body.append("<p>No analysis scripts found.</p>")
+        parts.append("<p class='lead'>No analysis scripts found within the collection scope.</p>")
     for script in e["scripts"]:
-        body.append(f"<details><summary>{_h(script['path'])}{' (truncated preview)' if script['truncated'] else ''}</summary><pre><code>{_h(script['code'])}</code></pre></details>")
-    body.append("<p>Collection scope: maximum three directory levels; 16 figures, 12 tables and 12 scripts; generated drafts require author verification.</p>")
-    body.extend(f"<p class='warning'>{_h(w)}</p>" for w in e["warnings"])
-    body.append("</section>")
-    css = """body{max-width:1000px;margin:3rem auto;padding:0 2rem;color:#18232c;background:#fff;font:17px/1.65 Georgia,'Times New Roman',serif}h1{font-size:2.5rem;line-height:1.15}h2{border-top:2px solid #18232c;padding-top:1rem;margin-top:2.5rem}h3,nav,.eyebrow,figcaption{font-family:Arial,sans-serif}.eyebrow{letter-spacing:.16em;font-size:.75rem;color:#536675}nav{padding:1rem 0;border-block:1px solid #aaa;font-size:.9rem}a{color:#155b80}p{white-space:pre-wrap;overflow-wrap:anywhere}figure{margin:2rem 0;break-inside:avoid}img{max-width:100%;height:auto}figcaption{font-size:.85rem;color:#465360}table{border-collapse:collapse;width:100%;font-size:.85rem;border-block:2px solid #263640}th{text-align:left;border-bottom:1px solid #263640}td,th{padding:.5rem;overflow-wrap:anywhere;vertical-align:top}tr:nth-child(even){background:#f5f7f8}.table-wrap{overflow-x:auto}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7f8;padding:1rem;font-size:.8rem}summary{cursor:pointer;padding:.7rem;background:#eef2f5}.warning{color:#7c3900}@page{size:A4;margin:18mm}@media print{body{margin:0;padding:0;font-size:10pt;max-width:none}nav{display:none}section{break-before:page}#summary{break-before:auto}h2,h3{break-after:avoid}thead{display:table-header-group}tr{break-inside:avoid}details{display:block}details>pre{display:block}.table-wrap{overflow:visible}a{color:inherit;text-decoration:none}}"""
-    return "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\"><title>" + _h(e["title"]) + "</title><style>" + css + "</style></head><body>" + "".join(body) + "</body></html>"
+        label = _h(script["path"]) + (" (truncated preview)" if script.get("truncated") else "")
+        parts.append(f"<details><summary>{label}</summary><pre><code>{_h(script['code'])}</code></pre></details>")
+    parts.append("<h3>Collection scope</h3><p class='lead'>Maximum three directory levels below the workspace; "
+                 "up to 16 figures, 12 tables and 12 scripts. Generated drafts require author verification.</p>")
+    parts.extend(f"<p class='callout callout-warn'>{_h(warning)}</p>" for warning in e["warnings"])
+    sections.append(("repro", "Reproducibility appendix", "".join(parts)))
+
+    nav = "<nav>" + "".join(f"<a href='#{sid}'>{_h(title)}</a>" for sid, title, _ in sections) + "</nav>"
+    body = "".join(f"<section id='{sid}'><h2><span class='sec-num'>{index:02d}</span>{_h(title)}</h2>{content}</section>"
+                   for index, (sid, title, content) in enumerate(sections, 1))
+    footer = (f"<footer>Generated offline by the bio-agent workbench report builder · {_h(generated)}. "
+              "Raw records remain available in the collapsed appendix blocks.</footer>")
+    return ("<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+            "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+            "<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\">"
+            f"<title>{_h(e['title'])}</title><style>{_REPORT_CSS}</style></head><body><div class='page'>"
+            + cover + nav + "<main>" + body + "</main>" + footer + "</div></body></html>")
 
 
 def _render_markdown(e, methods, generated, author):

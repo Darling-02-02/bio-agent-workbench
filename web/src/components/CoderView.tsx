@@ -2,7 +2,6 @@ import ExecutionGate from "./ExecutionGate";
 import BioPipelinesPanel from "./BioPipelinesPanel";
 import AutoReproducePanel from "./AutoReproducePanel";
 import BioMarketplacePanel from "./BioMarketplacePanel";
-import ItolTreePanel from "./ItolTreePanel";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, post } from "../api";
 import type { ComputeInfo, EnvInfo, Session, ToastItem, User } from "../types";
@@ -523,10 +522,6 @@ ${f.result.stderr}`);
                   </div>
                 </div>
               )}
-            </div>
-
-            <div style={{ marginTop: 12 }}>
-              <ItolTreePanel onSendToChat={(p) => onSendToChat(p)} notify={notify} />
             </div>
 
             <div

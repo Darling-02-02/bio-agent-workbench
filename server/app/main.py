@@ -1507,6 +1507,35 @@ async def mcp_refresh(payload: dict = Body(default={}), user=Depends(auth.curren
     return {"ok": True, "servers": await mcp_manager.list_servers(with_tools=True)}
 
 
+@app.get("/api/mcp/presets")
+async def mcp_presets(user=Depends(auth.current_user)):
+    return {"ok": True, **mcp_manager.scan_mcp_environment()}
+
+
+@app.post("/api/mcp/scan")
+async def mcp_scan(user=Depends(auth.current_user)):
+    return {"ok": True, **mcp_manager.scan_mcp_environment()}
+
+
+@app.post("/api/mcp/presets/{preset_id}/install")
+async def mcp_preset_install(preset_id: str, request: Request, payload: dict = Body(default={}), user=Depends(auth.current_user)):
+    _require_local_execution(request)
+    try:
+        result = mcp_manager.install_and_configure_preset(
+            preset_id,
+            args_override=payload.get("args_override"),
+            env_override=payload.get("env_override"),
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    if not result.get("ok"):
+        return {**result, "scan": mcp_manager.scan_mcp_environment()}
+    server = result["server"]
+    await mcp_manager.refresh(server["id"])
+    tools = await mcp_manager.list_tools(server["id"])
+    return {**result, "tools": tools, "scan": mcp_manager.scan_mcp_environment()}
+
+
 @app.get("/api/skills")
 def list_skills(q: str = "", category: str = "", user=Depends(auth.current_user), conn=Depends(get_conn)):
     rows = conn.execute(

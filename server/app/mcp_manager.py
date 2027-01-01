@@ -14,6 +14,7 @@ tools/call (JSON-RPC 2.0 over newline-delimited stdio).
 import asyncio
 import json
 import os
+import shutil
 import sys
 import re
 from pathlib import Path
@@ -154,6 +155,251 @@ def all_servers() -> list[dict]:
         {"id":"bio-struct", "name":"结构生物 · PyMOL & 分子分析", "description":"PyMOL / ChimeraX / PDB 3D 接触与对接盒 / 蛋白理化 / 引物 / VCF / MSA / 离线富集", "builtin":True,"command":"","args":[],"env":{}},
         *_external_servers(),
     ]
+
+
+BUILTIN_IDS = ("bio", "bio-tools", "bio-struct")
+
+# Local runtimes that curated presets may rely on. ``install_url`` points at
+# the official installation instructions so the UI can offer a jump link.
+RUNTIME_INFO = {
+    "npx": {
+        "name": "npx",
+        "label": "npx (Node.js)",
+        "install_url": "https://nodejs.org/en/download",
+        "install_hint": "安装 Node.js LTS 后自动包含 npx",
+        "candidates": ("npx", "npx.cmd"),
+    },
+    "node": {
+        "name": "node",
+        "label": "node",
+        "install_url": "https://nodejs.org/en/download",
+        "install_hint": "安装 Node.js LTS",
+        "candidates": ("node", "node.exe"),
+    },
+    "uvx": {
+        "name": "uvx",
+        "label": "uvx (uv)",
+        "install_url": "https://docs.astral.sh/uv/getting-started/installation/",
+        "install_hint": "安装 uv 后自动包含 uvx",
+        "candidates": ("uvx", "uvx.exe"),
+    },
+    "uv": {
+        "name": "uv",
+        "label": "uv",
+        "install_url": "https://docs.astral.sh/uv/getting-started/installation/",
+        "install_hint": "安装 uv",
+        "candidates": ("uv", "uv.exe"),
+    },
+    "python": {
+        "name": "python",
+        "label": "python",
+        "install_url": "https://www.python.org/downloads/",
+        "install_hint": "安装 Python 3",
+        "candidates": ("python", "python3", "python.exe"),
+    },
+}
+
+# Curated, official, widely-used public MCP servers. ``command`` and ``args``
+# are fixed here; installation never accepts a command from the client.
+# ``{workspaces_dir}`` is resolved at scan/install time.
+MCP_PRESETS = [
+    {
+        "id": "filesystem",
+        "name": "本地文件工作区",
+        "description": "让 Agent 在受控目录内读写本地工作区文件，无需手工编辑 JSON。",
+        "runtime": "npx",
+        "command": "npx",
+        "args": ["-y", "@modelcontextprotocol/server-filesystem", "{workspaces_dir}"],
+        "env": {},
+        "optional_env": [],
+        "doc_url": "https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem",
+    },
+    {
+        "id": "fetch",
+        "name": "网页与 API 文档抓取",
+        "description": "抓取网页并转换为 Markdown，方便查阅论文页面、数据库文档与 API 说明。",
+        "runtime": "uvx",
+        "command": "uvx",
+        "args": ["mcp-server-fetch"],
+        "env": {},
+        "optional_env": [],
+        "doc_url": "https://github.com/modelcontextprotocol/servers/tree/main/src/fetch",
+    },
+    {
+        "id": "github",
+        "name": "GitHub 仓库检索",
+        "description": "检索 GitHub 仓库、Issue 与 PR，可选配置个人访问令牌访问私有内容。",
+        "runtime": "npx",
+        "command": "npx",
+        "args": ["-y", "@modelcontextprotocol/server-github"],
+        "env": {},
+        "optional_env": ["GITHUB_PERSONAL_ACCESS_TOKEN"],
+        "doc_url": "https://github.com/modelcontextprotocol/servers/tree/main/src/github",
+    },
+    {
+        "id": "memory",
+        "name": "长期科研记忆图谱",
+        "description": "以知识图谱形式保存长期科研记忆，跨会话复用实验结论与研究偏好。",
+        "runtime": "npx",
+        "command": "npx",
+        "args": ["-y", "@modelcontextprotocol/server-memory"],
+        "env": {},
+        "optional_env": [],
+        "doc_url": "https://github.com/modelcontextprotocol/servers/tree/main/src/memory",
+    },
+    {
+        "id": "sequential-thinking",
+        "name": "分步推理与实验规划",
+        "description": "通过可回溯的分步思考，辅助拆解复杂实验设计、排错流程与分析计划。",
+        "runtime": "npx",
+        "command": "npx",
+        "args": ["-y", "@modelcontextprotocol/server-sequential-thinking"],
+        "env": {},
+        "optional_env": [],
+        "doc_url": "https://github.com/modelcontextprotocol/servers/tree/main/src/sequentialthinking",
+    },
+]
+
+
+def _runtime_status(name: str) -> dict:
+    info = RUNTIME_INFO.get(name) or {
+        "name": name,
+        "label": name,
+        "install_url": "",
+        "install_hint": "",
+        "candidates": (name,),
+    }
+    path = ""
+    for candidate in info["candidates"]:
+        found = shutil.which(candidate)
+        if found:
+            path = found
+            break
+    if not path and name == "python":
+        # The workbench itself runs on Python, so this interpreter is usable.
+        path = sys.executable or ""
+    return {
+        "name": info["name"],
+        "label": info["label"],
+        "available": bool(path),
+        "path": path,
+        "install_url": info["install_url"],
+        "install_hint": info["install_hint"],
+    }
+
+
+def _resolve_preset_args(preset: dict) -> list[str]:
+    return [
+        str(a).replace("{workspaces_dir}", str(config.WORKSPACES_DIR))
+        for a in preset.get("args", [])
+    ]
+
+
+def _preset_public(preset: dict, runtimes: dict, configured_ids: set[str]) -> dict:
+    runtime = _runtime_status(preset["runtime"]) if preset["runtime"] not in runtimes else runtimes[preset["runtime"]]
+    available = bool(runtime.get("available"))
+    if preset["id"] in configured_ids:
+        status = "configured"
+    elif available:
+        status = "ready"
+    else:
+        status = "missing_runtime"
+    return {
+        "id": preset["id"],
+        "name": preset["name"],
+        "description": preset["description"],
+        "runtime": preset["runtime"],
+        "runtime_available": available,
+        "configured": preset["id"] in configured_ids,
+        "status": status,
+        "install_url": runtime.get("install_url", ""),
+        "doc_url": preset.get("doc_url", ""),
+        "optional_env": list(preset.get("optional_env") or []),
+        "command": preset["command"],
+        "args": _resolve_preset_args(preset),
+    }
+
+
+def scan_mcp_environment() -> dict:
+    """Read-only environment scan for the curated MCP presets.
+
+    Only checks runtime presence via ``shutil.which`` and reads the configured
+    server list; never spawns a subprocess or writes to disk.
+    """
+    runtimes = {name: _runtime_status(name) for name in RUNTIME_INFO}
+    builtin_servers = [sid for sid in BUILTIN_IDS if any(s["id"] == sid for s in all_servers())]
+    external_servers = [s["id"] for s in _external_servers()]
+    configured_ids = [*builtin_servers, *external_servers]
+    configured_set = set(configured_ids)
+    presets = [_preset_public(p, runtimes, configured_set) for p in MCP_PRESETS]
+    return {
+        "presets": presets,
+        "runtimes": runtimes,
+        "configured_ids": configured_ids,
+        "builtin_servers": builtin_servers,
+        "external_servers": external_servers,
+    }
+
+
+def install_and_configure_preset(preset_id, args_override=None, env_override=None) -> dict:
+    """Register a curated preset in ``mcp-servers.json``.
+
+    ``preset_id`` is validated strictly against :data:`MCP_PRESETS`; the
+    command always comes from the preset definition and is executed later via
+    ``create_subprocess_exec`` (never a shell). Existing servers are preserved.
+    """
+    preset = next((p for p in MCP_PRESETS if p["id"] == preset_id), None)
+    if not preset:
+        raise ValueError(f"Unknown MCP preset: {preset_id}")
+    if args_override is not None:
+        if not isinstance(args_override, list) or not all(
+            isinstance(a, str) and "\x00" not in a for a in args_override
+        ):
+            raise ValueError("args_override must be a list of strings")
+    if env_override is not None:
+        if not isinstance(env_override, dict):
+            raise ValueError("env_override must be an object")
+        for key, value in env_override.items():
+            if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
+                raise ValueError("Invalid environment variable name")
+            if not isinstance(value, str) or "\x00" in value:
+                raise ValueError("Invalid environment variable value")
+    runtime = _runtime_status(preset["runtime"])
+    if not runtime["available"]:
+        return {
+            "ok": False,
+            "preset_id": preset["id"],
+            "error": "missing_runtime",
+            "missing_runtime": preset["runtime"],
+            "install_url": runtime["install_url"],
+            "message": f"未检测到运行环境 {preset['runtime']}，请先安装后再一键接入。",
+        }
+    if os.environ.get("YCFS_ENABLE_LOCAL_EXECUTION") != "1":
+        return {
+            "ok": False,
+            "preset_id": preset["id"],
+            "error": "local_execution_disabled",
+            "message": "本机执行默认关闭，无法写入 MCP 服务器配置。",
+        }
+    args = list(args_override) if args_override is not None else _resolve_preset_args(preset)
+    env = {str(k): str(v) for k, v in (preset.get("env") or {}).items()}
+    if env_override:
+        env.update({str(k): str(v) for k, v in env_override.items()})
+    payload = {
+        "id": preset["id"],
+        "name": preset["name"],
+        "description": preset["description"],
+        "command": preset["command"],
+        "args": args,
+        "env": env,
+    }
+    server = add_external_server(payload)
+    return {
+        "ok": True,
+        "preset_id": preset["id"],
+        "server": server,
+        "needs_refresh": True,
+    }
 
 
 def _builtin_command(server_id="bio") -> tuple[list[str], dict]:

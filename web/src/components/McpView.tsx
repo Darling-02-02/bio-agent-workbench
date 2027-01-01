@@ -6,6 +6,9 @@ import { BIO_STRUCT_TOOLS, QUICK_TOOLS } from "./mcpTools";
 import AgentBridgePanel, { type AgentBridgeProps } from "./AgentBridgePanel";
 
 type Server = {id:string;name:string;description:string;builtin:boolean;status:string;error?:string;tools:number};
+type Preset = {id:string;name:string;description:string;runtime:string;status:"configured"|"ready"|"missing_runtime"|string;runtime_available:boolean;configured:boolean;install_url:string;doc_url?:string;optional_env?:string[]};
+type RuntimeInfo = {name:string;label:string;available:boolean;path:string;install_url:string;install_hint?:string};
+type PresetScan = {presets:Preset[];runtimes:Record<string,RuntimeInfo>;configured_ids:string[];builtin_servers?:string[];external_servers?:string[]};
 type Spec = {type?:string;default?:unknown;description?:string;enum?:unknown[]};
 type Tool = {server:string;name:string;description:string;inputSchema:{properties?:Record<string,Spec>;required?:string[]}};
 type BioConfig = {tbtools_jar:string;java_path:string;extra_bio_dirs:string[];pymol_path:string;vina_path:string};
@@ -25,6 +28,8 @@ export default function McpView({notify, ...bridgeProps}: AgentBridgeProps) {
   const [config,setConfig] = useState<BioConfig>({tbtools_jar:"",java_path:"",extra_bio_dirs:[],pymol_path:"",vina_path:""}), [status,setStatus] = useState<Status|null>(null);
   const [configs,setConfigs] = useState<Record<string,string>>({});
   const [external,setExternal] = useState({id:"",name:"",description:"",command:"",args:"",env:""});
+  const [presets,setPresets] = useState<Preset[]>([]), [runtimes,setRuntimes] = useState<Record<string,RuntimeInfo>>({});
+  const [scanning,setScanning] = useState(false), [installing,setInstalling] = useState("");
   const invoker = useRef<HTMLDivElement>(null);
   const active = tools.find(t => keyOf(t) === activeKey);
   let values: Record<string,unknown> = {}; let jsonValid = true;
@@ -32,7 +37,21 @@ export default function McpView({notify, ...bridgeProps}: AgentBridgeProps) {
   async function act(fn:()=>Promise<void>) {setBusy(true);setGate(false); try {await fn();} catch(e) {if(e instanceof ApiError && e.status===403)setGate(true);notify(e instanceof Error ? e.message : String(e),"bad");} finally {setBusy(false);}}
   async function load() {const [s,t] = await Promise.all([api<{servers:Server[]}>("/api/mcp/servers"),api<{tools:Tool[]}>("/api/mcp/tools")]);setServers(s.servers);setTools(t.tools);setActiveKey(k => t.tools.some(t => keyOf(t)===k) ? k : t.tools[0] ? keyOf(t.tools[0]) : "");}
   async function loadBio() {const r = await api<{config:BioConfig;status:Status}>("/api/mcp/bio-tools/config");setConfig(r.config);setStatus(r.status);}
-  useEffect(() => {void act(async () => {const results = await Promise.allSettled([load(),loadBio(),api<{configs:Record<string,string>}>("/api/mcp/client-configs").then(r=>setConfigs(r.configs))]); for(const r of results) if(r.status==="rejected") notify(String(r.reason),"bad");});},[]);
+  function applyScan(r:PresetScan) {setPresets(r.presets);setRuntimes(r.runtimes);}
+  async function scanPresets() {setScanning(true); try {const r = await post<PresetScan & {ok:boolean}>("/api/mcp/scan",{});applyScan(r);notify("扫描完成","ok");} catch(e) {notify(e instanceof Error ? e.message : String(e),"bad");} finally {setScanning(false);}}
+  async function installPreset(p:Preset) {
+    setInstalling(p.id);
+    try {
+      const r = await post<{ok:boolean;error?:string;message?:string;scan?:PresetScan}>("/api/mcp/presets/"+encodeURIComponent(p.id)+"/install",{});
+      if(r.scan) applyScan(r.scan);
+      if(!r.ok) {notify(r.message || "接入失败","bad");return;}
+      notify(p.name+" 已一键接入","ok");
+      await load();
+    } catch(e) {if(e instanceof ApiError && e.status===403)setGate(true);notify(e instanceof Error ? e.message : String(e),"bad");}
+    finally {setInstalling("");}
+  }
+  async function removePreset(p:Preset) {await act(async()=>{await del("/api/mcp/servers/"+encodeURIComponent(p.id));await load();applyScan(await api<PresetScan>("/api/mcp/presets"));notify(p.name+" 已移除","ok");});}
+  useEffect(() => {void act(async () => {const results = await Promise.allSettled([load(),loadBio(),api<{configs:Record<string,string>}>("/api/mcp/client-configs").then(r=>setConfigs(r.configs)),api<PresetScan>("/api/mcp/presets").then(applyScan)]); for(const r of results) if(r.status==="rejected") notify(String(r.reason),"bad");});},[]);
   const matches = (server:string) => filter === "all" || filter === server || (filter === "external" && !["bio","bio-tools","bio-struct"].includes(server));
   const filteredTools = useMemo(() => tools.filter(t => matches(t.server) && (t.name+" "+t.description).toLowerCase().includes(query.toLowerCase())),[tools,filter,query]);
   function choose(t:Tool) {setInvalidFields([]);setActiveKey(keyOf(t));setArgsText(JSON.stringify(defaults(t),null,2));setResult("");setOk(null);}
@@ -50,6 +69,30 @@ export default function McpView({notify, ...bridgeProps}: AgentBridgeProps) {
     {section === "bridge" && <AgentBridgePanel {...bridgeProps} notify={notify} />}
     <div hidden={section !== "mcp"}>
     {gate && <ExecutionGate />}
+    <section className="card">
+      <div className="section-heading">
+        <h3>一键接入推荐 MCP</h3>
+        <div className="row wrap">
+          {(["npx","uvx","python"] as const).map(name => {const rt = runtimes[name];return <span key={name} className={"chip "+(rt?.available?"ok":"warn")} title={rt?.path || rt?.install_hint || ""}>{name} {rt ? (rt.available ? "已就绪" : "未检测到") : "检测中…"}</span>;})}
+          <button className="btn sm" disabled={scanning} onClick={()=>void scanPresets()}>{scanning ? "扫描中…" : "刷新扫描"}</button>
+        </div>
+      </div>
+      <p className="muted small">打开页面时自动检测本机运行环境与已配置 MCP；一键接入只写入 mcp-servers.json，不会删除已有服务器。</p>
+      <div className="server-grid">
+        {presets.map(p=><section className="card" key={p.id}>
+          <div className="section-heading"><h3>{p.name}</h3><span className={"chip "+(p.status==="configured"?"ok":p.status==="ready"?"":"bad")}>{p.status==="configured"?"已接入":p.status==="ready"?"可一键接入":"缺少运行环境"}</span></div>
+          <p className="muted small">{p.description}</p>
+          <div className="row wrap">
+            <span className="chip">{p.runtime}</span>
+            {p.optional_env?.length ? <span className="chip" title={p.optional_env.join(", ")}>可选变量：{p.optional_env.join(", ")}</span> : null}
+            {p.status==="configured" && <><button className="btn sm" disabled>已接入</button>{p.configured && <button className="btn danger sm" disabled={busy} onClick={()=>void removePreset(p)}>移除</button>}</>}
+            {p.status==="ready" && <button className="btn primary sm" disabled={installing===p.id} onClick={()=>void installPreset(p)}>{installing===p.id ? "安装并接入中…" : "一键安装并接入"}</button>}
+            {p.status==="missing_runtime" && <a className="btn sm" href={p.install_url || runtimes[p.runtime]?.install_url || "#"} target="_blank" rel="noreferrer">去安装环境 ↗</a>}
+          </div>
+        </section>)}
+        {!presets.length && <div className="empty">正在后台扫描推荐 MCP…</div>}
+      </div>
+    </section>
     <div className="mode-tabs">{[["all","全部"],["bio","数据库 MCP"],["bio-tools","TBtools & BioCLI"],["bio-struct","结构生物 & PyMOL"],["external","外部 MCP"]].map(([id,label])=><button className={"btn "+(filter===id?"active":"")} key={id} onClick={()=>setFilter(id)}>{label}</button>)}</div>
     <div className="server-grid">{servers.filter(s=>matches(s.id)).map(s=><section className="card" key={s.id}><div className="section-heading"><h3>{s.name}</h3><span className={"chip "+(s.status==="ready"?"ok":s.status==="error"?"bad":"")}>{s.status}</span></div><div className="row wrap"><span className="chip">{s.tools} 工具</span><span className="chip">{s.builtin?"内置":"外部"}</span>{!s.builtin&&<button className="btn danger sm" disabled={busy} onClick={()=>act(async()=>{await del(`/api/mcp/servers/${encodeURIComponent(s.id)}`);await load();})}>删除</button>}</div>{s.error&&<p className="bad-text">{s.error}</p>}</section>)}</div>
     <details className="card"><summary>＋ 添加外部 MCP</summary><form onSubmit={e=>{e.preventDefault();void act(async()=>{const args = external.args.trim().startsWith("[") ? JSON.parse(external.args) : external.args.trim().split(/\s+/).filter(Boolean);if(!Array.isArray(args)||args.some(a=>typeof a!=="string")) throw new Error("args 必须是字符串数组"); const env:Record<string,string>={};for(const line of external.env.split("\n").filter(l=>l.trim())) {const at=line.indexOf("=");if(at<1) throw new Error("环境变量请使用 KEY=VALUE");env[line.slice(0,at).trim()]=line.slice(at+1);} await post("/api/mcp/servers",{...external,args,env});await load();notify("外部 MCP 已保存","ok");});}}><div className="form-grid">{(["id","name","description","command"] as const).map(k=><label key={k}>{k}<input required={k==="id"||k==="command"} value={external[k]} onChange={e=>setExternal({...external,[k]:e.target.value})}/></label>)}</div><label>参数（空格 / 换行分隔，含空格的参数请使用 JSON 数组）<textarea value={external.args} onChange={e=>setExternal({...external,args:e.target.value})}/></label><label>环境变量（KEY=VALUE，每行一项）<textarea value={external.env} onChange={e=>setExternal({...external,env:e.target.value})}/></label><button className="btn primary" disabled={busy}>保存外部 MCP</button></form></details>

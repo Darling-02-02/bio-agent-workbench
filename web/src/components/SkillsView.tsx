@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, del, post, put } from "../api";
 import type { Session, Skill, SkillsBundle, ToastItem } from "../types";
+import { getSkillZh } from "../utils/skillZh";
 import DistillSkillModal from "./DistillSkillModal";
 
 type Props = {
@@ -59,15 +60,23 @@ export default function SkillsView({ data, session, sessions, onRefresh, onToggl
 
   const myCount = useMemo(() => data.skills.filter((s) => !s.builtin).length, [data.skills]);
 
+  // 为每条技能预计算一句中文说明，列表展示、详情展示与搜索共用，避免重复计算。
+  const zhById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const s of data.skills) map.set(s.id, getSkillZh(s));
+    return map;
+  }, [data.skills]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return data.skills.filter((s) => {
       if (onlyMine && s.builtin) return false;
       if (category && s.category !== category) return false;
       if (!q) return true;
-      return (s.name + " " + s.description + " " + s.tags.join(" ") + " " + s.category).toLowerCase().includes(q);
+      const zh = zhById.get(s.id) || "";
+      return (s.name + " " + zh + " " + s.description + " " + s.tags.join(" ") + " " + s.category).toLowerCase().includes(q);
     });
-  }, [data.skills, query, category, onlyMine]);
+  }, [data.skills, zhById, query, category, onlyMine]);
 
   function startEdit() {
     if (!detail || detail.builtin) return;
@@ -253,7 +262,8 @@ export default function SkillsView({ data, session, sessions, onRefresh, onToggl
                     <span className="chip">{s.category}</span>
 
                   </div>
-                  <div className="skill-desc">{s.description}</div>
+                  <div className="skill-zh" title="中文说明">{zhById.get(s.id) || getSkillZh(s)}</div>
+                  <div className="skill-desc" title={s.description}>{s.description}</div>
                   <div className="skill-tags">
                     {s.tags.map((t) => <span key={t} className="tag">{t}</span>)}
                   </div>
@@ -315,7 +325,8 @@ export default function SkillsView({ data, session, sessions, onRefresh, onToggl
                 </div>
               ) : (
                 <>
-                  <p className="muted">{detail.description}</p>
+                  <div className="skill-zh-detail">{zhById.get(detail.id) || getSkillZh(detail)}</div>
+                  <p className="muted skill-desc-original">{detail.description}</p>
                   <div className="skill-body">
                     <pre>{detail.body || "（无正文）"}</pre>
                   </div>

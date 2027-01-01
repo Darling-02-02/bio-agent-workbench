@@ -110,7 +110,7 @@ export default function EnvsView({ notify, session, onRefreshMeta, sendToChat }:
       {mode === "doctor" ? (
         <EnvDoctorPanel notify={notify} onRefreshMeta={onRefreshMeta} />
       ) : mode === "ssh" ? (
-        <SshWorkbench session={session} notify={notify} onRefreshMeta={onRefreshMeta} />
+        <SshWorkbench session={session} notify={notify} onRefreshMeta={onRefreshMeta} sendToChat={sendToChat} />
       ) : mode === "sop" ? (
         <SopSandboxPanel session={session} sendToChat={sendToChat} notify={notify} />
       ) : <>

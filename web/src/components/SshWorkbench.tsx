@@ -62,14 +62,41 @@ type Result = {
   name?: string;
 };
 
+function buildSshChatPrompt(h: SshHost, authLabel: string): string {
+  const addr = `${h.username ? h.username + "@" : ""}${h.host}:${h.port}`;
+  const jump = h.proxy_jump || h.proxyjump || "";
+  const lines = [
+    "请把下面这台个人 SSH 主机接入本次生信分析，并严格按顺序执行：",
+    "",
+    "【SSH 主机信息】",
+    `- 主机名称：${h.name}`,
+    `- 连接地址：${addr}`,
+    `- 认证方式：${authLabel}（凭据已保存在本机 Orca，请不要输出或复述任何密码/私钥）`,
+    `- 远端工作目录：${h.work_dir || "未填写（请先向我确认）"}`,
+    `- Conda / venv 环境：${h.conda_env || "未填写（请先向我确认）"}`,
+  ];
+  if (jump) lines.push(`- 跳板机 ProxyJump：${jump}`);
+  if (h.note) lines.push(`- 备注：${h.note}`);
+  lines.push(
+    "",
+    "【执行要求】",
+    "1. 先确认 SSH 主机、远端数据路径（输入/输出目录）与 conda/venv 环境名称；如有缺失或不确定，先列出需要我补充的信息。",
+    "2. 确认后先做 SSH 连通性与环境可用性检查：只允许只读轻量命令（如 uname -a、nproc、df -h、单层 ls、conda env list / python --version）；不要做重 I/O、全盘 find、du -sh 递归、递归 grep 或批量读写大数据集，也不要写入或删除远端文件。",
+    "3. 把只读检查结果汇总给我；在我明确确认后，才按标准化 SOP 流程（数据与样本检查 → 环境确认 → 标准化上游分析 → QC 与 manifest → 结果解读）继续执行。"
+  );
+  return lines.join("\n");
+}
+
 export default function SshWorkbench({
   session,
   onRefreshMeta,
   notify,
+  sendToChat,
 }: {
   session: Session | null;
   onRefreshMeta: () => Promise<void>;
   notify: (text: string, type?: ToastItem["type"]) => void;
+  sendToChat?: (prompt: string, attachments?: string[]) => void;
 }) {
   const [hosts, setHosts] = useState<SshHost[]>([]);
   const [available, setAvailable] = useState(false);
@@ -102,6 +129,22 @@ export default function SshWorkbench({
   const [isoOut, setIsoOut] = useState("");
 
   const host = hosts.find((h) => h.id === id);
+
+  async function sendHostToChat(h: SshHost) {
+    const authLabel = AUTH_BADGE[h.auth_type || h.source] || h.source;
+    const prompt = buildSshChatPrompt(h, authLabel);
+    if (sendToChat) {
+      sendToChat(prompt);
+      notify(`已将「${h.name}」交给对话，先做只读连通与环境检查`, "ok");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(prompt);
+      notify("当前入口未接入对话，已将结构化提示词复制到剪贴板，可直接粘贴到对话中发送", "ok");
+    } catch {
+      notify("当前入口未接入对话，且剪贴板不可用", "warn");
+    }
+  }
 
   async function load() {
     const r = await api<{ hosts: SshHost[]; available: boolean; paramiko_available?: boolean }>("/api/ssh/hosts");
@@ -303,6 +346,14 @@ export default function SshWorkbench({
                 {(h.proxy_jump || h.proxyjump) && <small>跳板机 · {h.proxy_jump || h.proxyjump}</small>}
               </button>
               <div className="row wrap">
+                <button
+                  className="btn sm primary"
+                  disabled={!!busy}
+                  title="把该主机信息与只读检查要求整理成结构化提示词发送到对话"
+                  onClick={() => void sendHostToChat(h)}
+                >
+                  交给对话测试与调用
+                </button>
                 <button
                   className="btn sm"
                   disabled={!!busy}

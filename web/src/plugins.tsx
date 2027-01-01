@@ -13,7 +13,6 @@ import ChatView from "./components/ChatView";
 import SkillsView from "./components/SkillsView";
 import EnvsView from "./components/EnvsView";
 import CoderView from "./components/CoderView";
-import FilesView from "./components/FilesView";
 import McpView from "./components/McpView";
 import LiteratureView from "./components/LiteratureView";
 import TasksView from "./components/TasksView";
@@ -137,14 +136,6 @@ export const PLUGINS: WorkbenchPlugin[] = [
     order: 47,
     description: "生信 MCP 服务器与工具（PubMed / GEO / Ensembl / UniProt / PDB / KEGG …）",
     render: (c: PluginCtx) => <McpView notify={c.notify} session={c.session} selectSession={c.selectSession} navigate={c.navigate} refreshSessions={c.refreshSessions} />,
-  },
-  {
-    id: "files",
-    label: "文件",
-    icon: "▢",
-    order: 50,
-    description: "会话工作区文件上传、列表与下载",
-    render: (c: PluginCtx) => <FilesView onSendToChat={c.sendToChat} session={c.session} notify={c.notify} onOpenWorkspace={c.openWorkspacePicker} />,
   },
   {
     id: "literature",
