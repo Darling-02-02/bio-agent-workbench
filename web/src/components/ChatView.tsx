@@ -734,7 +734,7 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
                     </details>
                   )}
                   <div className="msg-content">
-                    {m.role === "assistant" ? <MarkdownView sessionId={session?.id} onSendToCoder={props.onSendToCoder} onSaveToWorkspace={saveCode} text={m.content || (running ? "正在生成…" : "")} /> : m.content}
+                    {m.role === "assistant" ? <MarkdownView sessionId={session?.id} compute={compute} onSendToCoder={props.onSendToCoder} onSaveToWorkspace={saveCode} text={m.content || (running ? "正在生成…" : "")} /> : m.content}
                   </div>
                   {quickChoices.length >= 2 && (
                     <div

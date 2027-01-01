@@ -75,8 +75,21 @@ function inline(text: string, sessionId?: string): ReactNode[] {
 
 type Actions = {
   sessionId?: string;
+  compute?: string;
   onSendToCoder?: (code: string, lang: string) => void;
   onSaveToWorkspace?: (code: string, lang: string) => void;
+};
+
+const RUNNABLE_LANGS = new Set(["python", "r", "bash", "javascript", "powershell", "pwsh", "cmd", "sh"]);
+
+type TermResult = {
+  ok: boolean;
+  exit_code?: number;
+  stdout?: string;
+  stderr?: string;
+  duration_ms?: number;
+  cwd?: string;
+  error?: string;
 };
 
 export function normalizeLanguage(lang: string) {
@@ -93,12 +106,58 @@ export function normalizeLanguage(lang: string) {
   );
 }
 
-function CodeBlock({ language, code, onSendToCoder, onSaveToWorkspace }: { language: string; code: string } & Actions) {
+function CodeBlock({ language, code, sessionId, compute, onSendToCoder, onSaveToWorkspace }: { language: string; code: string } & Actions) {
   const [copied, setCopied] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [result, setResult] = useState<TermResult | null>(null);
+  const norm = normalizeLanguage(language);
+  const canRun = Boolean(sessionId) && (!norm || norm === "text" || RUNNABLE_LANGS.has(norm));
+  const execLang = norm === "sh" ? "bash" : norm === "pwsh" ? "powershell" : norm || "bash";
+
+  async function runInline() {
+    if (!sessionId || running) return;
+    setRunning(true);
+    setResult(null);
+    try {
+      const resp = await fetch("/api/coder/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          session_id: sessionId,
+          language: execLang,
+          code,
+          compute: compute || "local",
+          timeout: 60,
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        setResult({ ok: false, error: data?.detail || data?.error || `HTTP ${resp.status}` });
+      } else {
+        setResult(data as TermResult);
+      }
+    } catch (e: unknown) {
+      setResult({ ok: false, error: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setRunning(false);
+    }
+  }
+
   return (
     <div className="markdown-code">
       <div className="section-heading">
         <span>{language || "text"}</span>
+        {canRun && (
+          <button
+            className="btn sm primary"
+            disabled={running}
+            onClick={() => void runInline()}
+            title={compute && compute.startsWith("ssh:") ? "在所选 SSH 主机直接运行" : "在本机当前工作区直接运行"}
+          >
+            {running ? "运行中…" : "▶ 直接运行"}
+          </button>
+        )}
         <button
           className="btn sm"
           onClick={async () => {
@@ -115,23 +174,66 @@ function CodeBlock({ language, code, onSendToCoder, onSaveToWorkspace }: { langu
         </button>
         {onSendToCoder && (
           <button className="btn sm" onClick={() => onSendToCoder(code, normalizeLanguage(language))}>
-            ▶ 送到生信工坊
+            送到工坊
           </button>
         )}
         {onSaveToWorkspace && (
           <button className="btn sm" onClick={() => onSaveToWorkspace(code, normalizeLanguage(language))}>
-            💾 保存到工作区
+            保存
           </button>
         )}
       </div>
       <pre>
         <code>{code}</code>
       </pre>
+      {(running || result) && (
+        <div
+          style={{
+            marginTop: 0,
+            borderTop: "1px solid rgba(148,163,184,0.28)",
+            background: "#0f172a",
+            color: "#e2e8f0",
+            borderBottomLeftRadius: 8,
+            borderBottomRightRadius: 8,
+            padding: "8px 12px",
+            fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+            fontSize: 12,
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6, gap: 8 }}>
+            <span style={{ color: running ? "#93c5fd" : result?.ok ? "#86efac" : "#fca5a5", fontWeight: 600 }}>
+              {running
+                ? "● 终端执行中…"
+                : result?.ok
+                  ? `● 完成（退出码 ${result.exit_code ?? 0}${result.duration_ms != null ? ` · ${(result.duration_ms / 1000).toFixed(2)}s` : ""}）`
+                  : `● 失败（${result?.error || `退出码 ${result?.exit_code ?? -1}`}）`}
+            </span>
+            {!running && (
+              <button
+                type="button"
+                className="link-btn"
+                style={{ color: "#94a3b8", fontSize: 11 }}
+                onClick={() => setResult(null)}
+              >
+                收起
+              </button>
+            )}
+          </div>
+          {result && (
+            <pre style={{ margin: 0, maxHeight: 260, overflow: "auto", whiteSpace: "pre-wrap", wordBreak: "break-word", background: "transparent", padding: 0, color: "#e2e8f0" }}>
+              {result.stdout || ""}
+              {result.stderr ? (result.stdout ? "\n" : "") + result.stderr : ""}
+              {!result.stdout && !result.stderr && !result.error ? "（无输出）" : ""}
+              {result.error && !result.stderr ? result.error : ""}
+            </pre>
+          )}
+        </div>
+      )}
     </div>
   );
 }
 
-export default function MarkdownView({ text, sessionId, ...actions }: { text: string } & Actions) {
+export default function MarkdownView({ text, sessionId, compute, ...actions }: { text: string } & Actions) {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   const blocks: ReactNode[] = [];
   const cells = (s: string) => s.trim().replace(/^\||\|$/g, "").split("|").map((v) => v.trim());
@@ -148,7 +250,7 @@ export default function MarkdownView({ text, sessionId, ...actions }: { text: st
       i++;
       while (i < lines.length && !lines[i].startsWith("```")) content.push(lines[i++]);
       if (i < lines.length) i++;
-      blocks.push(<CodeBlock {...actions} key={key} language={language} code={content.join("\n")} />);
+      blocks.push(<CodeBlock {...actions} sessionId={sessionId} compute={compute} key={key} language={language} code={content.join("\n")} />);
       continue;
     }
     const standaloneImg = /^!\[([^\]]*)\]\(([^)]+)\)\s*$/.exec(line.trim());
