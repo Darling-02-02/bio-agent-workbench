@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 
 function resolveImageSrc(raw: string, sessionId?: string): string | null {
   const src = (raw || "").trim();
@@ -122,14 +122,27 @@ function CodeBlock({ language, code: initialCode, sessionId, compute, onSendToCo
   const [copied, setCopied] = useState(false);
   const [entries, setEntries] = useState<TermEntry[]>([]);
   const [followCmd, setFollowCmd] = useState("");
+  const [cmdHistory, setCmdHistory] = useState<string[]>([]);
+  const [histIdx, setHistIdx] = useState(-1);
+  const [draftCmd, setDraftCmd] = useState("");
   const [running, setRunning] = useState(false);
   const [abortCtrl, setAbortCtrl] = useState<AbortController | null>(null);
+  const logBoxRef = useRef<HTMLDivElement | null>(null);
+  const followInputRef = useRef<HTMLInputElement | null>(null);
   const norm = normalizeLanguage(language);
   const canRun = Boolean(sessionId) && (!norm || norm === "text" || RUNNABLE_LANGS.has(norm));
   const execLang = norm === "sh" ? "bash" : norm === "pwsh" ? "powershell" : norm || "bash";
 
+  useEffect(() => {
+    const el = logBoxRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [entries]);
+
   async function execCommand(cmdText: string, langToUse = execLang) {
     if (!sessionId || running || !cmdText.trim()) return;
+    setCmdHistory((prev) => (prev[prev.length - 1] === cmdText.trim() ? prev : [...prev.slice(-49), cmdText.trim()]));
+    setHistIdx(-1);
+    setDraftCmd("");
     const id = Date.now() + Math.floor(Math.random() * 1000);
     setEntries((prev) => [
       ...prev,
@@ -283,7 +296,7 @@ function CodeBlock({ language, code: initialCode, sessionId, compute, onSendToCo
             </div>
           )}
           {entries.length > 0 && (
-            <div style={{ maxHeight: 280, overflow: "auto", display: "flex", flexDirection: "column", gap: 8, marginBottom: 8 }}>
+            <div ref={logBoxRef} style={{ maxHeight: 280, overflow: "auto", display: "flex", flexDirection: "column", gap: 8, marginBottom: 8 }}>
               {entries.map((en) => (
                 <div key={en.id} style={{ borderLeft: `2px solid ${en.running ? "#60a5fa" : en.ok ? "#4ade80" : "#f87171"}`, paddingLeft: 8 }}>
                   <div style={{ color: "#93c5fd", whiteSpace: "pre-wrap", wordBreak: "break-all" }}>
@@ -318,10 +331,61 @@ function CodeBlock({ language, code: initialCode, sessionId, compute, onSendToCo
             >
               <span style={{ color: "#4ade80", fontWeight: 700 }}>&gt;</span>
               <input
+                ref={followInputRef}
                 value={followCmd}
-                onChange={(e) => setFollowCmd(e.target.value)}
+                onChange={(e) => {
+                  setFollowCmd(e.target.value);
+                  if (histIdx !== -1) setHistIdx(-1);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowUp") {
+                    if (!cmdHistory.length) return;
+                    e.preventDefault();
+                    if (histIdx === -1) {
+                      setDraftCmd(followCmd);
+                      const next = cmdHistory.length - 1;
+                      setHistIdx(next);
+                      setFollowCmd(cmdHistory[next]);
+                    } else if (histIdx > 0) {
+                      const next = histIdx - 1;
+                      setHistIdx(next);
+                      setFollowCmd(cmdHistory[next]);
+                    }
+                  } else if (e.key === "ArrowDown") {
+                    if (histIdx === -1) return;
+                    e.preventDefault();
+                    if (histIdx < cmdHistory.length - 1) {
+                      const next = histIdx + 1;
+                      setHistIdx(next);
+                      setFollowCmd(cmdHistory[next]);
+                    } else {
+                      setHistIdx(-1);
+                      setFollowCmd(draftCmd);
+                    }
+                  }
+                }}
+                onContextMenu={async (e) => {
+                  if (running) return;
+                  e.preventDefault();
+                  try {
+                    const clip = await navigator.clipboard.readText();
+                    if (!clip) return;
+                    const inp = followInputRef.current;
+                    const s = inp?.selectionStart ?? followCmd.length;
+                    const en = inp?.selectionEnd ?? followCmd.length;
+                    const merged = followCmd.slice(0, s) + clip.replace(/\r?\n/g, " ") + followCmd.slice(en);
+                    setFollowCmd(merged);
+                    window.requestAnimationFrame(() => {
+                      inp?.focus();
+                      const pos = s + clip.length;
+                      inp?.setSelectionRange(pos, pos);
+                    });
+                  } catch {
+                    // Fallback quietly if clipboard API is denied
+                  }
+                }}
                 disabled={running}
-                placeholder={running ? "运行中…" : "继续输入命令并回车执行…"}
+                placeholder={running ? "运行中…" : "输入命令回车运行（↑↓ 历史 · 右键粘贴）"}
                 style={{
                   flex: 1,
                   background: "transparent",
