@@ -7,7 +7,21 @@ import uuid
 from pathlib import Path
 
 
-LANG_EXT = {"python": ".py", "r": ".R", "bash": ".sh", "javascript": ".js", "shell": ".ps1"}
+LANG_EXT = {
+    "python": ".py",
+    "py": ".py",
+    "r": ".R",
+    "bash": ".sh",
+    "sh": ".sh",
+    "javascript": ".js",
+    "js": ".js",
+    "shell": ".ps1" if os.name == "nt" else ".sh",
+    "powershell": ".ps1",
+    "pwsh": ".ps1",
+    "ps1": ".ps1",
+    "cmd": ".bat",
+    "bat": ".bat",
+}
 
 
 def _command_for(language: str, script: Path, python_exe: str | None = None) -> tuple[list[str] | None, str | None]:
@@ -31,22 +45,28 @@ def _command_for(language: str, script: Path, python_exe: str | None = None) -> 
                 return None, "Windows 未找到 bash。可安装 Git Bash 并把 bash 加入 PATH；也可以改用 Python。"
             return None, "未找到 bash/sh。"
         return [exe, str(script)], None
-    if lang == "shell":
+    if lang in ("shell", "powershell", "pwsh", "ps1"):
         if os.name == "nt":
-            exe = shutil.which("powershell") or shutil.which("pwsh")
+            exe = shutil.which("pwsh") if lang == "pwsh" else (shutil.which("powershell") or shutil.which("pwsh"))
             if not exe:
                 return None, "未找到 PowerShell。"
             return [exe, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)], None
-        exe = shutil.which("bash") or shutil.which("sh")
-        return ([exe, str(script)], None) if exe else (None, "未找到 shell。")
+        exe = shutil.which("pwsh") if lang in ("powershell", "pwsh") else (shutil.which("bash") or shutil.which("sh"))
+        return ([exe, "-NoProfile", "-File", str(script)] if lang in ("powershell", "pwsh") else [exe, str(script)], None) if exe else (None, "未找到 shell。")
+    if lang in ("cmd", "bat"):
+        if os.name == "nt":
+            return ["cmd.exe", "/c", str(script)], None
+        return None, "仅 Windows 支持 cmd/bat。"
     return None, f"不支持的语言: {language}"
 
 
 async def run_code(code: str, language: str, cwd: Path, timeout: int = 30, python_exe: str | None = None, stop: asyncio.Event | None = None) -> dict:
     cwd.mkdir(parents=True, exist_ok=True)
-    ext = LANG_EXT.get((language or "python").lower(), ".txt")
+    lang_key = (language or "python").lower()
+    ext = LANG_EXT.get(lang_key, ".txt")
     script = cwd / f"_run_{uuid.uuid4().hex[:10]}{ext}"
-    script.write_text(code, encoding="utf-8")
+    enc = "utf-8-sig" if (os.name == "nt" and ext == ".ps1") else "utf-8"
+    script.write_text(code, encoding=enc)
     cmd, err = _command_for(language, script, python_exe)
     if err or not cmd:
         return {
