@@ -738,39 +738,32 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
                   {quickChoices.length >= 2 && (
                     <div
                       style={{
-                        marginTop: 12,
-                        paddingTop: 10,
-                        borderTop: "1px solid rgba(148,163,184,0.28)",
+                        marginTop: 10,
+                        paddingTop: 8,
+                        borderTop: "1px solid rgba(148,163,184,0.22)",
                         display: "flex",
-                        flexDirection: "column",
-                        gap: 6,
+                        flexWrap: "wrap",
+                        gap: 8,
                       }}
                     >
-                      <div className="muted small" style={{ fontWeight: 600 }}>快捷选择（点一下直接确认，无需打字）</div>
-                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 8 }}>
-                        {quickChoices.map((c) => (
-                          <button
-                            key={c.key}
-                            type="button"
-                            className="btn sm"
-                            style={{
-                              textAlign: "left",
-                              display: "flex",
-                              flexDirection: "column",
-                              alignItems: "flex-start",
-                              gap: 2,
-                              padding: "8px 10px",
-                              whiteSpace: "normal",
-                              height: "auto",
-                              lineHeight: 1.35,
-                            }}
-                            onClick={() => void send(`我选择方案 ${c.key}：${c.label}`)}
-                          >
-                            <span style={{ fontWeight: 600 }}>{c.key}. {c.label}</span>
-                            <span className="muted small" style={{ fontWeight: 400 }}>{c.summary}</span>
-                          </button>
-                        ))}
-                      </div>
+                      {quickChoices.map((c) => (
+                        <button
+                          key={c.key}
+                          type="button"
+                          className="btn sm"
+                          style={{
+                            padding: "6px 12px",
+                            whiteSpace: "nowrap",
+                            maxWidth: "100%",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                          }}
+                          title={c.label}
+                          onClick={() => void send(`我选择方案 ${c.key}：${c.label}`)}
+                        >
+                          {c.key}. {c.label}
+                        </button>
+                      ))}
                     </div>
                   )}
                 </div>
