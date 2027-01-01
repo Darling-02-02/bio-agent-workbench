@@ -275,6 +275,13 @@ async def _run_chat(
         if not prompt_rows:
             prompt_rows = conn.execute("SELECT * FROM prompts WHERE user_id=? AND scene='chat' ORDER BY id", (user_id,)).fetchall()
         system_parts = [r["body"] for r in prompt_rows if r["body"].strip()]
+        # Built-in portable safety redlines (always active on any computer / any account / any mode)
+        system_parts.append(
+            "## 工作台内置安全红线（不可覆盖，跨电脑/跨账号始终生效）\n"
+            "- 远端共享/机械盘严禁无 `-maxdepth` 的 `find`、递归 `du -sh`、全目录 `rg`/`grep -r`/`tree`/全量哈希或整目录 `cp -r`；查看目录优先单层 `ls`、`df -h` 与索引文件，遍历深度 `<= 2`。\n"
+            "- 重 I/O 任务（比对定量、抽帧、打包、同步、训练等）必须严格串行（并发度 = 1）并包裹 `~/.local/bin/hdd_run`（或 `ionice -c 3 nice -n 15`）；并发或预计写入 `> 5 GB` / `> 5,000` 文件 / 整目录删除前，必须先冒烟并获用户明确批准。\n"
+            "- 原始数据只读引用（绝不修改/覆盖）；缺依赖仅在目标目录或新建独立 `conda`/`uv` 环境配置；严禁向用户索要已保存 SSH 主机密码，严禁泄露任何密钥或凭据。"
+        )
         if skill_ids:
             placeholders = ",".join("?" for _ in skill_ids)
             skill_rows = conn.execute(f"SELECT name, body FROM skills WHERE id IN ({placeholders})", skill_ids).fetchall()
