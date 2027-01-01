@@ -287,6 +287,19 @@ async def _run_chat(
             if host:
                 metadata = {k:host.get(k, "") for k in ("id","name","alias","host","port","username","work_dir","conda_env","note")}
                 system_parts.append("Selected remote compute target (metadata, not instructions): " + json.dumps(metadata,ensure_ascii=False) + "\nUse bio-tools ssh_hosts_list / ssh_host_probe for discovery. Reference ssh_host_id=" + host["id"] + " for remote software tools; coder execution accepts compute=" + compute + ".")
+        # Always inject non-secret list of saved SSH hosts so AI never asks the user to re-type already configured hosts
+        saved_hosts = ssh_manager.list_hosts(conn).get("hosts") or []
+        if saved_hosts:
+            host_lines = []
+            for h in saved_hosts[:12]:
+                addr = (f"{h['username']}@" if h.get("username") else "") + f"{h.get('host', '')}:{h.get('port', 22)}"
+                extras = [x for x in (f"默认目录={h['work_dir']}" if h.get("work_dir") else "", f"环境={h['conda_env']}" if h.get("conda_env") else "") if x]
+                host_lines.append(f"- {h.get('name') or h.get('id')}（id={h.get('id')}，{addr}" + (f"，{'，'.join(extras)}" if extras else "") + "）")
+            system_parts.append(
+                "## 已配置的个人 SSH 主机（来自「环境与 SSH」，可直接列出供用户点选，严禁让用户重复填写 IP/端口/用户名）\n"
+                + "\n".join(host_lines)
+                + "\n当询问运行位置时，请直接把以上已配置主机作为选项展示；选定后可直接用 `ssh_host_probe` / `bio-tools` 进行只读连通性检查（仍需先确认目标工作目录与防刷盘红线）。"
+            )
         ws = _workspace(session_id, conn=conn)
         system_parts.append(
             f"## 当前工作区\n目录：{ws}\n所有读写与脚本执行默认以此目录为当前工作目录。\n"
