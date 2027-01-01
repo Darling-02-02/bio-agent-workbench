@@ -14,7 +14,7 @@
 - **28 套科研模板 + iTOL 进化树工作台**：覆盖差异表达、富集分析、单细胞、空间转录组、AlphaFold3、多组学桑基图、雷达图、环形进化树等，全部支持导出 **300 dpi PNG + 可编辑 SVG**。
 - **标准 SOP 流水线**：内置 Bulk RNA-seq、通路富集 ORA、KM 生存分析、单细胞 QC 等标准化流程，参数透明、可追溯。
 - **开源生信集市**：聚合优质开源生信项目与实时 GitHub Star，支持按登录用户独立收藏、分享与一键载入对话。
-- **MCP 51 工具 & 参考文献速递**：内置生信数据库、TBtools / BioCLI 与 PyMOL 分子分析工具；支持 PubMed 检索与本地 RAG 知识库。
+- **MCP 53 工具 & 参考文献速递**：内置生信数据库（含 Open Targets / ChEMBL / AlphaFold / ClinicalTrials）、TBtools / BioCLI 与 PyMOL 分子分析工具；支持 PubMed 检索与本地 RAG 知识库。
 - **10 套透明动态科研桌宠（BioPet）**：基于 VP9-alpha 透明 `.webm` 动图，支持右键菜单换装、缩放、双链 DNA 旋转环与拖拽甩飞互动。
 - **GitHub 快捷登录 & 多账号隔离**：支持 GitHub 一键登录与邮箱注册；每个账号拥有独立的会话、工作区与**可自由编辑的系统提示词**。
 
