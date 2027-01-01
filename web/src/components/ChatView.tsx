@@ -834,7 +834,7 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
             <input hidden type="file" accept="image/*,.png,.jpg,.jpeg,.webp,.svg" ref={refImgUploadRef} onChange={e => {const file = e.target.files?.[0]; if (file) uploadRefPlotImage(file); e.target.value = "";}} />
             {input.trim() && <button type="button" className="btn sm" disabled={recommendBusy} onClick={recommend}>{recommendBusy ? "推荐中…" : "✨ 推荐技能"}</button>}
           </div>
-          {fileOpen && <div className="attachment-list">{files.map(f => <label key={f.path} className="check-label"><input type="checkbox" checked={attachments.includes(f.path)} disabled={!attachments.includes(f.path) && attachments.length >= 20} onChange={() => toggleAttachment(f.path)} />{f.path}</label>)}{!files.length && <div className="muted">当前工作区没有可引用文件</div>}</div>}
+          {fileOpen && <div className="attachment-list">{files.filter(f => !/(^|[\\/])_run_[0-9a-f]{8,}\./i.test(f.path)).map(f => <label key={f.path} className="check-label"><input type="checkbox" checked={attachments.includes(f.path)} disabled={!attachments.includes(f.path) && attachments.length >= 20} onChange={() => toggleAttachment(f.path)} />{f.path}</label>)}{!files.some(f => !/(^|[\\/])_run_[0-9a-f]{8,}\./i.test(f.path)) && <div className="muted">当前工作区没有可引用文件</div>}</div>}
           {session && attachments.some((p) => /\.(png|jpe?g|webp|gif|svg)$/i.test(p)) && (
             <div className="chat-ref-strip">
               {attachments

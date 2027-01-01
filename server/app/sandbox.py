@@ -141,5 +141,10 @@ async def run_code(code: str, language: str, cwd: Path, timeout: int = 30, pytho
     finally:
         try:
             script.unlink(missing_ok=True)
+        except OSError:
+            pass
+    finally:
+        try:
+            script.unlink(missing_ok=True)
         except Exception:
             pass
