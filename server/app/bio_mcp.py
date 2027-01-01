@@ -488,6 +488,129 @@ async def tool_interpro_protein(args: dict) -> dict:
     return {"uniprot_id": acc, "count": data.get("count", len(rows)), "results": rows}
 
 
+OPEN_TARGETS_API = "https://api.platform.opentargets.org/api/v4/graphql"
+
+
+def _opentargets_url(entity: str, entity_id: str) -> str:
+    return f"https://platform.opentargets.org/{entity}/{entity_id}"
+
+
+async def tool_opentargets_search(args: dict) -> dict:
+    query = str(args.get("query", "")).strip()
+    entity = str(args.get("entity", "target")).strip().lower() or "target"
+    size = max(1, min(int(args.get("size", 5)), 20))
+    allowed = {"target", "disease", "drug"}
+    if entity not in allowed:
+        raise ValueError(f"entity 必须是 {sorted(allowed)} 之一")
+    if not query:
+        raise ValueError("query 不能为空")
+    client = await _http()
+    if entity == "target" and re.fullmatch(r"ENSG\d+", query):
+        gql = (
+            "query TargetDiseases($id: String!, $size: Int!) { target(ensemblId: $id) { "
+            "id approvedSymbol approvedName functionDescriptions "
+            "associatedDiseases(page: {index: 0, size: $size}) { count rows { disease { id name } score } } } }"
+        )
+        r = await client.post(OPEN_TARGETS_API, json={"query": gql, "variables": {"id": query, "size": size}})
+        r.raise_for_status()
+        payload = r.json()
+        if payload.get("errors"):
+            raise RuntimeError(f"Open Targets API error: {_clip(payload['errors'][0].get('message'), 300)}")
+        target = (payload.get("data") or {}).get("target")
+        if not target:
+            return {"query": query, "entity": entity, "found": False, "total": 0, "count": 0, "results": []}
+        assoc = target.get("associatedDiseases") or {}
+        rows = [
+            {
+                "id": (row.get("disease") or {}).get("id"),
+                "name": (row.get("disease") or {}).get("name"),
+                "score": round(float(row.get("score") or 0), 4),
+                "url": _opentargets_url("disease", (row.get("disease") or {}).get("id") or ""),
+            }
+            for row in (assoc.get("rows") or [])[:size]
+        ]
+        return {
+            "query": query,
+            "entity": entity,
+            "found": True,
+            "id": target.get("id"),
+            "name": target.get("approvedSymbol") or target.get("approvedName"),
+            "description": _clip("; ".join(target.get("functionDescriptions") or []), 600),
+            "url": _opentargets_url("target", target.get("id") or query),
+            "total": assoc.get("count", len(rows)),
+            "count": len(rows),
+            "associated_diseases": rows,
+        }
+    gql = (
+        "query Search($q: String!, $entities: [String!], $page: Pagination) { "
+        "search(queryString: $q, entityNames: $entities, page: $page) { total hits { id entity name description } } }"
+    )
+    r = await client.post(
+        OPEN_TARGETS_API,
+        json={"query": gql, "variables": {"q": query, "entities": [entity], "page": {"index": 0, "size": size}}},
+    )
+    r.raise_for_status()
+    payload = r.json()
+    if payload.get("errors"):
+        raise RuntimeError(f"Open Targets API error: {_clip(payload['errors'][0].get('message'), 300)}")
+    search = (payload.get("data") or {}).get("search") or {}
+    rows = [
+        {
+            "id": h.get("id"),
+            "name": h.get("name"),
+            "entity": h.get("entity") or entity,
+            "description": _clip(h.get("description"), 400),
+            "url": _opentargets_url(h.get("entity") or entity, h.get("id") or ""),
+        }
+        for h in (search.get("hits") or [])[:size]
+    ]
+    return {"query": query, "entity": entity, "total": search.get("total", len(rows)), "count": len(rows), "results": rows}
+
+
+async def tool_chembl_search(args: dict) -> dict:
+    query = str(args.get("query", "")).strip()
+    entity = str(args.get("entity", "molecule")).strip().lower() or "molecule"
+    size = max(1, min(int(args.get("size", 5)), 20))
+    allowed = {"molecule", "target"}
+    if entity not in allowed:
+        raise ValueError(f"entity 必须是 {sorted(allowed)} 之一")
+    if not query:
+        raise ValueError("query 不能为空")
+    data = await _get_json(
+        f"https://www.ebi.ac.uk/chembl/api/data/{entity}/search.json",
+        params={"q": query, "limit": size, "format": "json"},
+    )
+    total = (data.get("page_meta") or {}).get("total_count")
+    rows = []
+    if entity == "molecule":
+        for m in (data.get("molecules") or [])[:size]:
+            cid = m.get("molecule_chembl_id")
+            props = m.get("molecule_properties") or {}
+            rows.append(
+                {
+                    "chembl_id": cid,
+                    "pref_name": _clip(m.get("pref_name"), 200) or None,
+                    "max_phase": m.get("max_phase"),
+                    "molecule_type": m.get("molecule_type"),
+                    "molecular_formula": props.get("full_molformula"),
+                    "url": f"https://www.ebi.ac.uk/chembl/compound_report_card/{cid}/",
+                }
+            )
+    else:
+        for t in (data.get("targets") or [])[:size]:
+            cid = t.get("target_chembl_id")
+            rows.append(
+                {
+                    "chembl_id": cid,
+                    "pref_name": _clip(t.get("pref_name"), 200) or None,
+                    "target_type": t.get("target_type"),
+                    "organism": t.get("organism"),
+                    "url": f"https://www.ebi.ac.uk/chembl/target_report_card/{cid}/",
+                }
+            )
+    return {"query": query, "entity": entity, "total": total, "count": len(rows), "results": rows}
+
+
 TOOLS: list[dict] = [
     {
         "name": "pubmed_search",
@@ -701,6 +824,34 @@ TOOLS: list[dict] = [
         },
         "handler": tool_interpro_protein,
     },
+    {
+        "name": "opentargets_search",
+        "description": "Search Open Targets Platform for targets, diseases or drugs, or fetch top associated diseases for an Ensembl target ID.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Search term (e.g. TP53) or Ensembl gene ID (e.g. ENSG00000141510)"},
+                "entity": {"type": "string", "enum": ["target", "disease", "drug"], "default": "target"},
+                "size": {"type": "integer", "description": "Number of records (1-20)", "default": 5},
+            },
+            "required": ["query"],
+        },
+        "handler": tool_opentargets_search,
+    },
+    {
+        "name": "chembl_search",
+        "description": "Search ChEMBL molecules (or targets) and return ChEMBL IDs, names, phase/type, formula or organism, and URLs.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Search term, e.g. imatinib"},
+                "entity": {"type": "string", "enum": ["molecule", "target"], "default": "molecule"},
+                "size": {"type": "integer", "description": "Number of records (1-20)", "default": 5},
+            },
+            "required": ["query"],
+        },
+        "handler": tool_chembl_search,
+    },
 ]
 
 async def tool_ensembl_sequence(args):
@@ -755,7 +906,7 @@ async def handle_request(msg: dict) -> dict | None:
                 "protocolVersion": params.get("protocolVersion") or PROTOCOL_VERSION,
                 "capabilities": {"tools": {"listChanged": False}},
                 "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION},
-                "instructions": "Read-only bioinformatics tools: PubMed, GEO, Ensembl, MyGene, UniProt, PDB, AlphaFold, KEGG, Reactome, STRING, g:Profiler, ClinicalTrials, Europe PMC, InterPro.",
+                "instructions": "Read-only bioinformatics tools: PubMed, GEO, Ensembl, MyGene, UniProt, PDB, AlphaFold, KEGG, Reactome, STRING, g:Profiler, ClinicalTrials, Europe PMC, InterPro, Open Targets, ChEMBL.",
             },
         )
     if method in ("notifications/initialized", "notifications/cancelled"):
