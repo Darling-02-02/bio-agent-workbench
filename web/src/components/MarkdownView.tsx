@@ -106,56 +106,110 @@ export function normalizeLanguage(lang: string) {
   );
 }
 
-function CodeBlock({ language, code, sessionId, compute, onSendToCoder, onSaveToWorkspace }: { language: string; code: string } & Actions) {
+type TermEntry = {
+  id: number;
+  cmd: string;
+  ok?: boolean;
+  exit_code?: number;
+  output: string;
+  duration_ms?: number;
+  running: boolean;
+  error?: string;
+};
+
+function CodeBlock({ language, code: initialCode, sessionId, compute, onSendToCoder, onSaveToWorkspace }: { language: string; code: string } & Actions) {
+  const [code, setCode] = useState(initialCode);
   const [copied, setCopied] = useState(false);
+  const [entries, setEntries] = useState<TermEntry[]>([]);
+  const [followCmd, setFollowCmd] = useState("");
   const [running, setRunning] = useState(false);
-  const [result, setResult] = useState<TermResult | null>(null);
+  const [abortCtrl, setAbortCtrl] = useState<AbortController | null>(null);
   const norm = normalizeLanguage(language);
   const canRun = Boolean(sessionId) && (!norm || norm === "text" || RUNNABLE_LANGS.has(norm));
   const execLang = norm === "sh" ? "bash" : norm === "pwsh" ? "powershell" : norm || "bash";
 
-  async function runInline() {
-    if (!sessionId || running) return;
+  async function execCommand(cmdText: string, langToUse = execLang) {
+    if (!sessionId || running || !cmdText.trim()) return;
+    const isBareSsh = (!compute || compute === "local") && /^\s*(ssh|scp)\s+/m.test(cmdText);
+    const id = Date.now() + Math.floor(Math.random() * 1000);
+    setEntries((prev) => [
+      ...prev,
+      {
+        id,
+        cmd: cmdText,
+        output: isBareSsh ? "[提示] 若主机为密码登录，非交互终端可能卡住等待密码；建议将顶部「算力」切到对应 SSH 主机后直接运行远端命令。\n" : "",
+        running: true,
+      },
+    ]);
+    const ctrl = new AbortController();
+    setAbortCtrl(ctrl);
     setRunning(true);
-    setResult(null);
     try {
       const resp = await fetch("/api/coder/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
+        signal: ctrl.signal,
         body: JSON.stringify({
           session_id: sessionId,
-          language: execLang,
-          code,
+          language: langToUse,
+          code: cmdText,
           compute: compute || "local",
           timeout: 60,
         }),
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) {
-        setResult({ ok: false, error: data?.detail || data?.error || `HTTP ${resp.status}` });
+        const msg = data?.detail || data?.error || `HTTP ${resp.status}`;
+        setEntries((prev) => prev.map((e) => (e.id === id ? { ...e, running: false, ok: false, error: msg } : e)));
       } else {
-        setResult(data as TermResult);
+        const r = data as TermResult;
+        const out = [r.stdout || "", r.stderr || ""].filter(Boolean).join(r.stdout && r.stderr ? "\n" : "");
+        setEntries((prev) =>
+          prev.map((e) =>
+            e.id === id
+              ? { ...e, running: false, ok: r.ok, exit_code: r.exit_code, duration_ms: r.duration_ms, output: e.output + out }
+              : e
+          )
+        );
       }
     } catch (e: unknown) {
-      setResult({ ok: false, error: e instanceof Error ? e.message : String(e) });
+      const aborted = e instanceof DOMException && e.name === "AbortError";
+      setEntries((prev) =>
+        prev.map((en) =>
+          en.id === id
+            ? { ...en, running: false, ok: false, error: aborted ? "已停止" : e instanceof Error ? e.message : String(e) }
+            : en
+        )
+      );
     } finally {
       setRunning(false);
+      setAbortCtrl(null);
     }
   }
+
+  function stopRun() {
+    abortCtrl?.abort();
+  }
+
+  const lineCount = Math.max(2, Math.min(18, code.split("\n").length));
 
   return (
     <div className="markdown-code">
       <div className="section-heading">
         <span>{language || "text"}</span>
-        {canRun && (
+        {canRun && !running && (
           <button
             className="btn sm primary"
-            disabled={running}
-            onClick={() => void runInline()}
-            title={compute && compute.startsWith("ssh:") ? "在所选 SSH 主机直接运行" : "在本机当前工作区直接运行"}
+            onClick={() => void execCommand(code)}
+            title={compute && compute.startsWith("ssh:") ? "在所选 SSH 主机直接运行 (Ctrl+Enter)" : "在本机当前工作区直接运行 (Ctrl+Enter)"}
           >
-            {running ? "运行中…" : "▶ 直接运行"}
+            ▶ 直接运行
+          </button>
+        )}
+        {running && (
+          <button className="btn sm danger" onClick={stopRun}>
+            ■ 停止
           </button>
         )}
         <button
@@ -173,23 +227,45 @@ function CodeBlock({ language, code, sessionId, compute, onSendToCoder, onSaveTo
           {copied ? "已复制" : "复制代码"}
         </button>
         {onSendToCoder && (
-          <button className="btn sm" onClick={() => onSendToCoder(code, normalizeLanguage(language))}>
+          <button className="btn sm" onClick={() => onSendToCoder(code, norm)}>
             送到工坊
           </button>
         )}
         {onSaveToWorkspace && (
-          <button className="btn sm" onClick={() => onSaveToWorkspace(code, normalizeLanguage(language))}>
+          <button className="btn sm" onClick={() => onSaveToWorkspace(code, norm)}>
             保存
           </button>
         )}
       </div>
-      <pre>
-        <code>{code}</code>
-      </pre>
-      {(running || result) && (
+      <textarea
+        value={code}
+        onChange={(e) => setCode(e.target.value)}
+        onKeyDown={(e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && canRun) {
+            e.preventDefault();
+            void execCommand(code);
+          }
+        }}
+        rows={lineCount}
+        spellCheck={false}
+        style={{
+          width: "100%",
+          boxSizing: "border-box",
+          resize: "vertical",
+          border: "none",
+          outline: "none",
+          background: "#0b1220",
+          color: "#f1f5f9",
+          fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+          fontSize: 13,
+          lineHeight: 1.5,
+          padding: "10px 12px",
+          display: "block",
+        }}
+      />
+      {(entries.length > 0 || canRun) && (
         <div
           style={{
-            marginTop: 0,
             borderTop: "1px solid rgba(148,163,184,0.28)",
             background: "#0f172a",
             color: "#e2e8f0",
@@ -200,32 +276,70 @@ function CodeBlock({ language, code, sessionId, compute, onSendToCoder, onSaveTo
             fontSize: 12,
           }}
         >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6, gap: 8 }}>
-            <span style={{ color: running ? "#93c5fd" : result?.ok ? "#86efac" : "#fca5a5", fontWeight: 600 }}>
-              {running
-                ? "● 终端执行中…"
-                : result?.ok
-                  ? `● 完成（退出码 ${result.exit_code ?? 0}${result.duration_ms != null ? ` · ${(result.duration_ms / 1000).toFixed(2)}s` : ""}）`
-                  : `● 失败（${result?.error || `退出码 ${result?.exit_code ?? -1}`}）`}
-            </span>
-            {!running && (
-              <button
-                type="button"
-                className="link-btn"
-                style={{ color: "#94a3b8", fontSize: 11 }}
-                onClick={() => setResult(null)}
-              >
-                收起
-              </button>
-            )}
-          </div>
-          {result && (
-            <pre style={{ margin: 0, maxHeight: 260, overflow: "auto", whiteSpace: "pre-wrap", wordBreak: "break-word", background: "transparent", padding: 0, color: "#e2e8f0" }}>
-              {result.stdout || ""}
-              {result.stderr ? (result.stdout ? "\n" : "") + result.stderr : ""}
-              {!result.stdout && !result.stderr && !result.error ? "（无输出）" : ""}
-              {result.error && !result.stderr ? result.error : ""}
-            </pre>
+          {entries.length > 0 && (
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+              <span style={{ color: "#94a3b8", fontSize: 11 }}>
+                交互终端 · {compute && compute.startsWith("ssh:") ? compute : "本机工作区"}
+              </span>
+              {!running && (
+                <button type="button" className="link-btn" style={{ color: "#94a3b8", fontSize: 11 }} onClick={() => setEntries([])}>
+                  清空
+                </button>
+              )}
+            </div>
+          )}
+          {entries.length > 0 && (
+            <div style={{ maxHeight: 280, overflow: "auto", display: "flex", flexDirection: "column", gap: 8, marginBottom: 8 }}>
+              {entries.map((en) => (
+                <div key={en.id} style={{ borderLeft: `2px solid ${en.running ? "#60a5fa" : en.ok ? "#4ade80" : "#f87171"}`, paddingLeft: 8 }}>
+                  <div style={{ color: "#93c5fd", whiteSpace: "pre-wrap", wordBreak: "break-all" }}>
+                    $ {en.cmd.split("\n")[0]}{en.cmd.includes("\n") ? " …" : ""}
+                  </div>
+                  <div style={{ color: en.running ? "#93c5fd" : en.ok ? "#86efac" : "#fca5a5", fontSize: 11, marginBottom: 2 }}>
+                    {en.running
+                      ? "● 执行中…"
+                      : en.ok
+                        ? `● 退出码 ${en.exit_code ?? 0}${en.duration_ms != null ? ` · ${(en.duration_ms / 1000).toFixed(2)}s` : ""}`
+                        : `● ${en.error || `失败（退出码 ${en.exit_code ?? -1}）`}`}
+                  </div>
+                  {(en.output || (!en.running && !en.error)) && (
+                    <pre style={{ margin: 0, whiteSpace: "pre-wrap", wordBreak: "break-word", background: "transparent", padding: 0, color: "#e2e8f0" }}>
+                      {en.output || "（无输出）"}
+                    </pre>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+          {canRun && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const c = followCmd.trim();
+                if (!c || running) return;
+                setFollowCmd("");
+                void execCommand(c, compute && compute.startsWith("ssh:") ? "bash" : execLang);
+              }}
+              style={{ display: "flex", alignItems: "center", gap: 6 }}
+            >
+              <span style={{ color: "#4ade80", fontWeight: 700 }}>&gt;</span>
+              <input
+                value={followCmd}
+                onChange={(e) => setFollowCmd(e.target.value)}
+                disabled={running}
+                placeholder={running ? "运行中…" : "继续输入命令并回车执行…"}
+                style={{
+                  flex: 1,
+                  background: "transparent",
+                  border: "none",
+                  outline: "none",
+                  color: "#f8fafc",
+                  fontFamily: "inherit",
+                  fontSize: 12,
+                  padding: "3px 0",
+                }}
+              />
+            </form>
           )}
         </div>
       )}
