@@ -12,7 +12,7 @@ class BackendCase(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         scope = ExitStack()
         self.addCleanup(scope.close)
-        self.root = Path(scope.enter_context(tempfile.TemporaryDirectory()))
+        self.root = Path(scope.enter_context(tempfile.TemporaryDirectory())).resolve()
         for key, value in {'DATA_DIR': self.root, 'DB_PATH': self.root / 'test.db',
                            'WORKSPACES_DIR': self.root / 'workspaces', 'ENVS_DIR': self.root / 'envs',
                            'UPLOADS_DIR': self.root / 'uploads'}.items():

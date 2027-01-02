@@ -23,7 +23,7 @@ PDB='\n'.join([pdb_atom(1,'ATOM','ALA','A',1,0,0,0,90),pdb_atom(2,'ATOM','GLY','
 class StructToolsTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
-        self.root=Path(self.tmp.name)
+        self.root=Path(self.tmp.name).resolve()
         for key in ('WORKSPACES_DIR','DATA_DIR'):
             p=patch.object(config,key,self.root);p.start();self.addCleanup(p.stop)
 
