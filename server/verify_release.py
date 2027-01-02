@@ -22,7 +22,8 @@ def verify():
         if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
             raise ValueError("SHA-256 mismatch")
     with tempfile.TemporaryDirectory(prefix="bio-app-") as tmp:
-        root = Path(tmp)
+        # Windows TEMP may use an 8.3 alias. Compare canonical paths on both sides.
+        root = Path(tmp).resolve()
         with ZipFile(archive) as z:
             for name in z.namelist():
                 path = Path(name)
