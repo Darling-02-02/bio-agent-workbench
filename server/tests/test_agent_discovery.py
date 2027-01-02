@@ -15,6 +15,12 @@ class AgentDiscovery(unittest.TestCase):
             self.assertTrue(spec["bins"], aid)
             self.assertIn(spec.get("stdin"), (None, "dash", "pipe"), aid)
 
+    def test_builtin_profiles_do_not_force_tool_approval(self):
+        forbidden = {"--dangerously-bypass-approvals-and-sandbox", "bypassPermissions",
+                     "bypass_permissions", "--allow-all-tools", "--yes"}
+        for aid, spec in agents.AGENT_DEFS.items():
+            self.assertFalse(set(spec["args"]) & forbidden, aid)
+
     def test_list_agents_reports_host_state(self):
         items = agents.list_agents()
         self.assertEqual({a["id"] for a in items}, set(agents.AGENT_DEFS))

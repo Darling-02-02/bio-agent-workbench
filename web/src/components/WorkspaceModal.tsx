@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ApiError, api, post } from "../api";
 import type { Session, ToastItem } from "../types";
 import ExecutionGate from "./ExecutionGate";
+import { groupWorkspaces, workspaceKey } from "../workspaces";
 
 type BrowseResponse = {
   ok: boolean;
@@ -13,18 +14,24 @@ type BrowseResponse = {
 };
 
 export default function WorkspaceModal({
-  open,
+  mode,
+  workspaces,
+  onSelect,
   session,
   onClose,
   onUpdated,
   notify,
 }: {
-  open: boolean;
+  mode: "new" | "switch" | "edit";
+  workspaces: ReturnType<typeof groupWorkspaces>;
+  onSelect: (session: Session) => void;
   session: Session | null;
   onClose: () => void;
   onUpdated: (session: Session) => void;
   notify: (text: string, type?: ToastItem["type"]) => void;
 }) {
+  const [local, setLocal] = useState(mode === "edit");
+  const [name, setName] = useState("");
   const [pathInput, setPathInput] = useState("");
   const [createIfMissing, setCreateIfMissing] = useState(true);
   const [setDefault, setSetDefault] = useState(false);
@@ -64,33 +71,92 @@ export default function WorkspaceModal({
   }
 
   useEffect(() => {
-    if (!open) return;
-    const initial = session?.work_dir || session?.effective_work_dir || "";
+    if (!local) return;
+    const initial = session?.effective_work_dir || session?.work_dir || "";
     setPathInput(initial);
     setNewFolderName("");
     setBrowseError("");
-    void loadDir(session?.work_dir || session?.effective_work_dir || "");
+    void loadDir(initial);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, session?.id]);
+  }, [local, session?.id]);
 
-  if (!open) return null;
+  useEffect(() => {
+    const escape = (e: KeyboardEvent) => { if (e.key === "Escape" && !saving) onClose(); };
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [onClose, saving]);
+
+  async function newChat(choice: { workspace_name: string } | { workspace_session_id: string }) {
+    if (saving) return;
+    setSaving(true);
+    setBrowseError("");
+    try {
+      const r = await post<{ session: Session }>("/api/sessions", choice);
+      onUpdated(r.session);
+      onClose();
+    } catch (e: any) {
+      setBrowseError(e?.message || String(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!local) {
+    const switching = mode === "switch";
+    return (
+      <div className="modal-backdrop" onClick={saving ? undefined : onClose}>
+        <section className="modal-card workspace-picker" role="dialog" aria-modal="true" aria-label="选择工作区" onClick={e => e.stopPropagation()}>
+          <div className="section-heading">
+            <h3>{switching ? "切换工作区" : "选择工作区"}</h3>
+            <button type="button" className="btn sm" disabled={saving} onClick={onClose}>取消</button>
+          </div>
+          {!!workspaces.length && <div className="workspace-options">
+            {workspaces.map(group => {
+              const current = session && workspaceKey(session) === group.key;
+              return (
+                <button type="button" key={group.key} className="workspace-option" title={group.path} disabled={saving}
+                  onClick={() => {
+                    if (switching) {
+                      onSelect(current ? session : group.items[0]);
+                      onClose();
+                    } else void newChat({ workspace_session_id: group.items[0].id });
+                  }}>
+                  <span><b>{group.name}</b>{current && <small>当前</small>}<small>{group.items.length} 个对话</small></span>
+                  <span className="muted mono">{group.path}</span>
+                </button>
+              );
+            })}
+          </div>}
+          <form onSubmit={e => { e.preventDefault(); if (name.trim()) void newChat({ workspace_name: name.trim() }); }}>
+            <label className="small" htmlFor="workspace-name">新工作区</label>
+            <div className="row">
+              <input id="workspace-name" className="grow" autoFocus={!workspaces.length} maxLength={80}
+                placeholder="工作区名称" value={name} onChange={e => setName(e.target.value)} />
+              <button type="submit" className="btn primary" disabled={!name.trim() || saving}>创建并开始对话</button>
+            </div>
+          </form>
+          <button type="button" className="btn" disabled={saving} onClick={() => setLocal(true)}>选择本机文件夹…</button>
+          {browseError && <div className="banner" role="alert">{browseError}</div>}
+        </section>
+      </div>
+    );
+  }
 
   async function applyWorkspace(nextPath: string) {
-    if (!session) {
-      notify("请先选择一个会话", "warn");
-      return;
-    }
+    const editing = mode === "edit";
+    if (editing && !session) return;
     const cleaned = nextPath.trim().replace(/^["']|["']$/g, "");
     setSaving(true);
     setGateBlocked(false);
     try {
-      const r = await post<{ ok: boolean; session: Session }>(`/api/sessions/${session.id}/workspace`, {
+      const url = editing ? `/api/sessions/${session?.id}/workspace` : "/api/sessions";
+      const r = await post<{ ok: boolean; session: Session }>(url, {
         work_dir: cleaned,
         create_if_missing: createIfMissing,
         set_default: setDefault,
       });
       onUpdated(r.session);
-      notify(cleaned ? "工作区已切换：" + r.session.effective_work_dir : "已恢复默认会话工作区", "ok");
+      if (editing) notify(cleaned ? "工作区已切换：" + r.session.effective_work_dir : "已恢复默认会话工作区", "ok");
       onClose();
     } catch (e: any) {
       if (e instanceof ApiError && e.status === 403) {
@@ -123,17 +189,17 @@ export default function WorkspaceModal({
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop" onClick={saving ? undefined : onClose}>
       <div className="modal-card" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="指定工作区">
         <div className="section-heading">
-          <h3>指定工作区目录</h3>
-          <button type="button" className="btn sm" onClick={onClose}>关闭</button>
+          <h3>{mode === "edit" ? "更改当前对话的工作区" : "选择本机工作区"}</h3>
+          <button type="button" className="btn sm" disabled={saving} onClick={onClose}>关闭</button>
         </div>
 
-        <div className="banner" style={{ marginBottom: 12 }}>
+        {mode === "edit" && <div className="banner" style={{ marginBottom: 12 }}>
           当前生效：{session?.work_dir ? <span className="chip ok">自定义</span> : <span className="chip">默认</span>}{" "}
           <code>{session?.effective_work_dir || "—"}</code>
-        </div>
+        </div>}
 
         {gateBlocked && <ExecutionGate />}
 
@@ -217,20 +283,20 @@ export default function WorkspaceModal({
             <input type="checkbox" checked={createIfMissing} onChange={(e) => setCreateIfMissing(e.target.checked)} />
             目录不存在时自动创建
           </label>
-          <label className="check-label small">
+          {mode === "edit" && <label className="check-label small">
             <input type="checkbox" checked={setDefault} onChange={(e) => setSetDefault(e.target.checked)} />
-            同时设为新建会话的默认工作区
-          </label>
+            同时设为本账号通过 API 创建对话时的默认工作区
+          </label>}
         </div>
 
         <div className="row" style={{ justifyContent: "space-between" }}>
-          <button type="button" className="btn" onClick={() => void applyWorkspace("")} disabled={saving || !session?.work_dir}>
+          {mode === "edit" ? <button type="button" className="btn" onClick={() => void applyWorkspace("")} disabled={saving || !session?.work_dir}>
             恢复默认工作区
-          </button>
+          </button> : <button type="button" className="btn" disabled={saving} onClick={() => setLocal(false)}>返回</button>}
           <div className="row">
-            <button type="button" className="btn" onClick={onClose}>取消</button>
-            <button type="button" className="btn primary" onClick={() => void applyWorkspace(pathInput)} disabled={saving || !pathInput.trim()}>
-              {saving ? "应用中…" : "使用此目录作为工作区"}
+            <button type="button" className="btn" disabled={saving} onClick={onClose}>取消</button>
+            <button type="button" className="btn primary" onClick={() => void applyWorkspace(pathInput)} disabled={saving || browsing || gateBlocked || !pathInput.trim()}>
+              {saving ? "应用中…" : mode === "edit" ? "使用此目录作为工作区" : "在此新建对话"}
             </button>
           </div>
         </div>

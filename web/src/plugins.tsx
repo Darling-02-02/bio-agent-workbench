@@ -9,12 +9,14 @@ import type {
   ToastItem,
   User,
 } from "./types";
+import OrchestrationView from "./components/OrchestrationView";
 import ChatView from "./components/ChatView";
 import SkillsView from "./components/SkillsView";
 import EnvsView from "./components/EnvsView";
 import CoderView from "./components/CoderView";
 import McpView from "./components/McpView";
 import LiteratureView from "./components/LiteratureView";
+import FrontierModelsView from "./components/FrontierModelsView";
 import TasksView from "./components/TasksView";
 import SettingsView from "./components/SettingsView";
 
@@ -30,7 +32,7 @@ export type PluginCtx = {
   prompts: PromptItem[];
   notify: (text: string, type?: ToastItem["type"]) => void;
   selectSession: (id: string) => void;
-  newSession: () => void;
+  newSession: (source?: Session) => void;
   deleteSession: (id: string) => void;
   updateSession: (id: string, body: Partial<Session>) => Promise<Session | null>;
   toggleSkill: (id: string) => void;
@@ -97,6 +99,14 @@ export const PLUGINS: WorkbenchPlugin[] = [
     ),
   },
   {
+    id: "teams",
+    label: "智能体编排",
+    icon: "⑂",
+    order: 15,
+    description: "智能体协同组",
+    render: (c: PluginCtx) => <OrchestrationView session={c.session} notify={c.notify} />,
+  },
+  {
     id: "skills",
     label: "技能",
     icon: "✦",
@@ -144,6 +154,16 @@ export const PLUGINS: WorkbenchPlugin[] = [
     order: 60,
     description: "PubMed 参考文献检索、速递与本地知识库（RAG）",
     render: (c: PluginCtx) => <LiteratureView notify={c.notify} onSendToChat={c.sendToChat} />,
+  },
+  {
+    id: "frontier",
+    label: "前沿模型",
+    icon: "🧬",
+    order: 45,
+    description: "生成式基因组、蛋白设计、单细胞与分子大模型，支持一键同步配置",
+    render: (c: PluginCtx) => (
+      <FrontierModelsView session={c.session} onSendToChat={c.sendToChat} notify={c.notify} />
+    ),
   },
   {
     id: "tasks",

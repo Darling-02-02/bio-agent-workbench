@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, del, post } from "../api";
-import type { AgentInfo, ModelInfo, Session, ToastItem } from "../types";
+import type { AgentInfo, Session, ToastItem } from "../types";
 import MarkdownView from "./MarkdownView";
 
 type TeamAgent = {
@@ -55,8 +55,6 @@ type TeamDetail = {
 type DraftAgent = { name: string; agent_id: string; persona: string };
 type Draft = { title: string; work_dir: string; master: DraftAgent; workers: DraftAgent[] };
 
-const FALLBACK_AGENTS = ["codex", "dsh", "claude", "opencode"];
-
 const KIND_LABEL: Record<TeamMessage["kind"], string> = {
   user: "指令",
   dispatch: "派单",
@@ -89,82 +87,29 @@ function fmtTime(s: string): string {
   return d.toLocaleTimeString("zh-CN", { hour12: false });
 }
 
-function AgentSelect({
-  value,
-  onChange,
-  agents,
-  models,
-  listId,
-}: {
+function AgentSelect({ value, onChange, agents }: {
   value: string;
   onChange: (v: string) => void;
   agents: AgentInfo[];
-  models: ModelInfo[];
-  listId: string;
 }) {
-  const knownIds = agents.length ? agents.map((a) => a.id) : FALLBACK_AGENTS;
-  const isKnown = knownIds.includes(value);
-  const [custom, setCustom] = useState(!isKnown && !!value);
-
-  useEffect(() => {
-    if (isKnown) setCustom(false);
-  }, [isKnown]);
-
   return (
-    <div className="team-agent-pick">
-      <select
-        value={custom || !isKnown ? "__custom__" : value}
-        onChange={(e) => {
-          if (e.target.value === "__custom__") {
-            setCustom(true);
-            onChange("");
-          } else {
-            setCustom(false);
-            onChange(e.target.value);
-          }
-        }}
-      >
-        <option value="">选择 Agent…</option>
-        {(agents.length ? agents : FALLBACK_AGENTS.map((id) => ({ id, label: id, available: true } as AgentInfo))).map((a) => (
-          <option key={a.id} value={a.id}>
-            {a.label}
-            {a.available ? "" : "（未安装）"}
-          </option>
-        ))}
-        <option value="__custom__">自定义 API / 模型…</option>
-      </select>
-      {(custom || !isKnown) && (
-        <input
-          list={listId}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder="Agent / 模型 ID"
-        />
-      )}
-      {models.length > 0 && (
-        <datalist id={listId}>
-          {models.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.label}
-            </option>
-          ))}
-        </datalist>
-      )}
-    </div>
+    <select value={agents.some(a => a.id === value) ? value : ""}
+      disabled={!agents.length} onChange={e => onChange(e.target.value)}>
+      <option value="">{agents.length ? "选择 Agent" : "未检测到 Agent"}</option>
+      {agents.map(a => <option key={a.id} value={a.id}>{a.label}</option>)}
+    </select>
   );
 }
 
 export default function OrchestrationView({
   session,
-  models,
   notify,
 }: {
   session: Session | null;
-  models: ModelInfo[];
   notify: (text: string, type?: ToastItem["type"]) => void;
 }) {
   const [agents, setAgents] = useState<AgentInfo[]>([]);
-  const [detected, setDetected] = useState(0);
+  const available = (id: string) => agents.some(a => a.id === id);
   const [teams, setTeams] = useState<TeamSummary[]>([]);
   const [activeId, setActiveId] = useState("");
   const [activeTeam, setActiveTeam] = useState<TeamDetail | null>(null);
@@ -187,11 +132,9 @@ export default function OrchestrationView({
   async function loadAgents(announce = false) {
     try {
       const r = await api<{ ok: boolean; agents: AgentInfo[]; detected?: number }>("/api/agents");
-      const list = r.agents || [];
+      const list = (r.agents || []).filter(a => a.available);
       setAgents(list);
-      const n = typeof r.detected === "number" ? r.detected : list.filter((a) => a.available).length;
-      setDetected(n);
-      if (announce) notify(`已重新识别：${n} 个 Agent`, "ok");
+      if (announce) notify(`已识别 ${list.length} 个 Agent`, "ok");
     } catch (e: any) {
       notify("加载 Agent 失败：" + (e?.message || String(e)), "bad");
     }
@@ -288,38 +231,35 @@ export default function OrchestrationView({
   }, [activeTeam, target]);
 
   function preset(name: string) {
-    const avail = agents.filter((a) => a.available).map((a) => a.id);
-    const usable = avail.length ? avail : FALLBACK_AGENTS;
-    const used = new Set<string>();
-    const pick = (preferred: string) => {
-      if (usable.includes(preferred) && !used.has(preferred)) {
-        used.add(preferred);
-        return preferred;
-      }
-      const alt = usable.find((x) => !used.has(x)) || preferred;
-      used.add(alt);
-      return alt;
-    };
-    const m = pick(name === "codex-master" ? "codex" : "claude");
-    const w1 = pick(name === "codex-master" ? "dsh" : "codex");
-    const w2 = pick(name === "codex-master" ? "claude" : "dsh");
+    const [m, w1, w2] = name === "codex-master"
+      ? ["codex", "dsh", "claude"] : ["claude", "codex", "dsh"];
     setDraft((d) => ({
-      title: name === "codex-master" ? "Codex 主控 × DSH 执行" : "Claude 主控 × Codex + DSH",
+      title: name === "codex-master" ? "Codex 协同组" : "Claude 协同组",
       work_dir: d.work_dir || defaultWorkDir,
       master: { name: "主控", agent_id: m, persona: "拆解任务、派单、汇总结果" },
       workers:
         name === "codex-master"
           ? [
-              { name: "脏活执行手", agent_id: w1, persona: "执行具体改动与命令" },
+              { name: "任务执行", agent_id: w1, persona: "执行具体改动与命令" },
               { name: "审阅核验", agent_id: w2, persona: "审阅产出并核验" },
             ]
           : [
-              { name: "编码手", agent_id: w1, persona: "编码实现" },
-              { name: "批处理手", agent_id: w2, persona: "批处理与数据任务" },
+              { name: "编码", agent_id: w1, persona: "编码实现" },
+              { name: "批处理", agent_id: w2, persona: "批处理与数据任务" },
             ],
     }));
     setShowCreate(true);
   }
+
+  const canCreate = draft.master.name.trim() && available(draft.master.agent_id) &&
+    draft.workers.every(w => (w.name.trim() && available(w.agent_id)) ||
+      (!w.name.trim() && !w.agent_id && !w.persona.trim()));
+  const presets = ["codex", "dsh", "claude"].every(available) && (
+    <div className="team-presets">
+      <button className="chip-btn" onClick={() => preset("codex-master")}>Codex 主控 · DSH 执行 · Claude 审阅</button>
+      <button className="chip-btn" onClick={() => preset("claude-master")}>Claude 主控 · Codex 编码 · DSH 批处理</button>
+    </div>
+  );
 
   async function createTeam() {
     if (!draft.master.name.trim() || !draft.master.agent_id.trim()) {
@@ -470,36 +410,28 @@ export default function OrchestrationView({
   return (
     <div className="page team-page">
       <div className="page-head">
-        <h2>主从智能体协同</h2>
+        <h2>智能体编排</h2>
         <div className="row">
-          <button className="btn" onClick={() => setShowCreate((v) => !v)}>
+          {!!teams.length && !showCreate && <button className="btn primary" disabled={!agents.length} onClick={() => setShowCreate(true)}>
             ＋ 新建协同组
-          </button>
+          </button>}
           <button className="btn" onClick={() => loadAgents(true)}>
-            重新识别 Agent
+            重新检测
           </button>
-          <span className="chip">已识别 {detected} 个 Agent</span>
+          <span className="chip">已识别 {agents.length} 个 Agent</span>
         </div>
       </div>
 
       {showCreate && (
         <div className="card team-create">
-          <div className="team-presets">
-            <button className="chip-btn" onClick={() => preset("codex-master")}>
-              Codex 主控 + DSH 脏活执行
-            </button>
-            <button className="chip-btn" onClick={() => preset("claude-master")}>
-              Claude 主控 + Codex 编码 + DSH 批处理
-            </button>
-          </div>
-
+          {presets}
           <div className="team-form-grid">
             <label>
               协同组名称
               <input
                 value={draft.title}
                 onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))}
-                placeholder="例如：后端重构小组"
+                placeholder="例如：数据分析组"
               />
             </label>
             <label>
@@ -529,8 +461,6 @@ export default function OrchestrationView({
                 value={draft.master.agent_id}
                 onChange={(v) => setDraft((d) => ({ ...d, master: { ...d.master, agent_id: v } }))}
                 agents={agents}
-                models={models}
-                listId="team-master-models"
               />
             </label>
             <label>
@@ -558,7 +488,7 @@ export default function OrchestrationView({
                       workers: d.workers.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)),
                     }))
                   }
-                  placeholder="例如：脏活执行手"
+                  placeholder="例如：任务执行"
                 />
               </label>
               <label>
@@ -572,8 +502,6 @@ export default function OrchestrationView({
                     }))
                   }
                   agents={agents}
-                  models={models}
-                  listId={`team-worker-models-${i}`}
                 />
               </label>
               <label>
@@ -617,19 +545,25 @@ export default function OrchestrationView({
             <button className="btn" onClick={() => setShowCreate(false)}>
               取消
             </button>
-            <button className="btn primary" onClick={createTeam} disabled={creating}>
+            <button className="btn primary" onClick={createTeam} disabled={creating || !canCreate}>
               {creating ? "创建中…" : "创建协同组"}
             </button>
           </div>
         </div>
       )}
 
-      <div className="team-layout">
+      {!teams.length && !showCreate && (
+        <div className="card team-start">
+          <strong>{agents.length ? "创建协同组" : "未检测到本机 Agent"}</strong>
+          {presets}
+          {!!agents.length && <button className="btn primary" onClick={() => setShowCreate(true)}>自定义协同组</button>}
+        </div>
+      )}
+      {!!teams.length && <div className="team-layout">
         {/* Left rail: teams + topology */}
         <aside className="team-rail">
           <div className="team-panel">
             <div className="team-panel-head">协同组</div>
-            {teams.length === 0 && <div className="team-empty">暂无协同组</div>}
             <div className="team-list">
               {teams.map((t) => (
                 <div
@@ -661,7 +595,7 @@ export default function OrchestrationView({
 
           {activeTeam && (
             <div className="team-panel">
-              <div className="team-panel-head">主从拓扑</div>
+              <div className="team-panel-head">成员</div>
               {master && (
                 <div
                   className={"team-node team-node-master" + (viewFilter === master.id ? " on" : "")}
@@ -730,8 +664,6 @@ export default function OrchestrationView({
                     value={addDraft.agent_id}
                     onChange={(v) => setAddDraft((d) => ({ ...d, agent_id: v }))}
                     agents={agents}
-                    models={models}
-                    listId="team-add-models"
                   />
                   <input
                     value={addDraft.persona}
@@ -739,7 +671,7 @@ export default function OrchestrationView({
                     placeholder="职责"
                   />
                   <div className="row">
-                    <button className="btn sm primary" onClick={addWorker} disabled={adding}>
+                    <button className="btn sm primary" onClick={addWorker} disabled={adding || !available(addDraft.agent_id) || !addDraft.name.trim()}>
                       {adding ? "挂载中…" : "挂载"}
                     </button>
                     <button className="btn sm" onClick={() => setAddOpen(false)}>
@@ -870,7 +802,7 @@ export default function OrchestrationView({
             </>
           )}
         </section>
-      </div>
+      </div>}
     </div>
   );
 }

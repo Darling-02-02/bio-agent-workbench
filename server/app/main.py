@@ -1,4 +1,5 @@
 import asyncio
+import io
 import json
 import os
 import platform
@@ -19,7 +20,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import agents, auth, config, db, env_doctor, llm, mcp_manager, pubmed, sandbox, ssh_manager, rag_store, ref_scanner, skill_distiller, team_hub, plot_critic
-from . import agent_bridge
+from . import agent_bridge, agent_registry, chat_workflow
 from . import bio_pipelines, auto_plot_loop, bio_report_builder, bio_marketplace, image_export
 
 app = FastAPI(title=config.APP_NAME, version=config.APP_VERSION)
@@ -75,9 +76,9 @@ async def _startup():
         bio_marketplace.seed_community_starters(conn)
         ids = agents.agent_ids()
         row = conn.execute("SELECT value FROM settings WHERE key='default_model'").fetchone()
-        if row and row["value"] not in ids:
+        if row and row["value"] not in ids and str(row["value"]).startswith("api:"):
             conn.execute("UPDATE settings SET value='dsh' WHERE key='default_model'")
-        conn.execute(f"UPDATE sessions SET model='dsh' WHERE model NOT IN ({','.join('?' for _ in ids)})", ids)
+        conn.execute("UPDATE sessions SET model='dsh' WHERE model LIKE 'api:%'")
         conn.commit()
     finally:
         conn.close()
@@ -171,6 +172,8 @@ def _append(state: dict[str, Any], typ: str, data: Any):
 def _require_local_model(model):
     if str(model).strip().startswith("api:"):
         raise HTTPException(400, llm.LOCAL_AGENT_ONLY_MESSAGE)
+    if model and model not in agents.agent_ids():
+        raise HTTPException(400, "本机未注册该 Agent，请重新选择")
 
 
 async def _stream_single_turn(
@@ -184,8 +187,7 @@ async def _stream_single_turn(
     session_id: str = "",
 ):
     _require_local_model(model_id)
-    agent_id = model_id if model_id in agents.agent_ids() else "dsh"
-    return agents.stream_agent(agent_id, _cli_chat_prompt(system_prompt, history), ws)
+    return agents.stream_agent(model_id, _cli_chat_prompt(system_prompt, history), ws)
 
 
 def _parse_session_directives(text: str, valid_agents: set[str]) -> list[dict]:
@@ -260,6 +262,7 @@ async def _run_chat(
     use_rag: bool = False,
     target_sub_agent: str = "",
     max_rounds: int = 2,
+    intro: bool = False,
 ):
     conn = db.connect()
     stopped = False
@@ -269,6 +272,12 @@ async def _run_chat(
     error = None
     saved_model = model
     try:
+        if intro:
+            saved_model = None
+            full_content = chat_workflow.INTRO
+            _append(state, "content", full_content)
+            state["status"] = "done"
+            return
         scene = "auto" if auto else "chat"
         db.ensure_user_prompts(conn, user_id)
         prompt_rows = conn.execute("SELECT * FROM prompts WHERE user_id=? AND scene=? ORDER BY id", (user_id, scene)).fetchall()
@@ -282,11 +291,13 @@ async def _run_chat(
             "- 重 I/O 任务（比对定量、抽帧、打包、同步、训练等）必须严格串行（并发度 = 1）并包裹 `~/.local/bin/hdd_run`（或 `ionice -c 3 nice -n 15`）；并发或预计写入 `> 5 GB` / `> 5,000` 文件 / 整目录删除前，必须先冒烟并获用户明确批准。\n"
             "- 原始数据只读引用（绝不修改/覆盖）；缺依赖仅在目标目录或新建独立 `conda`/`uv` 环境配置；严禁向用户索要已保存 SSH 主机密码，严禁泄露任何密钥或凭据。"
         )
+        skill_rows = []
         if skill_ids:
             placeholders = ",".join("?" for _ in skill_ids)
             skill_rows = conn.execute(f"SELECT name, body FROM skills WHERE id IN ({placeholders})", skill_ids).fetchall()
             system_parts.extend(_skill_prompt_parts(skill_rows))
-        session = conn.execute("SELECT compute, work_dir, parent_session_id, title FROM sessions WHERE id=?", (session_id,)).fetchone()
+        session = conn.execute("SELECT compute, work_dir, parent_session_id, title, sop_id FROM sessions WHERE id=?", (session_id,)).fetchone()
+        system_parts.append(chat_workflow.prompt(session['sop_id'] if session else '', [r['name'] for r in skill_rows], auto))
         compute = session["compute"] if session else "local"
         parent_sid = (session["parent_session_id"] if session and "parent_session_id" in session.keys() else "") or ""
         if compute.startswith("ssh:"):
@@ -314,11 +325,12 @@ async def _run_chat(
             "【参考图复现红线：3-step Reference Figure Deconstruction & Fidelity Protocol】1. Visual Spec Lock（与 REF 基本要求一模一样）：写代码前逐项锁定 REF 的图表几何类型、子图排版与宽高比、精确十六进制主/辅/中性色（不得擅换 matplotlib 默认配色）、坐标轴/刻度/边框样式、字体粗细层级、图例位置或直接标注方式、显著性标注样式；**REF 没有的文字、副标题、路径脚注、网格线与数值标签一律不添加**。2. 画布极简少字 + 纯代码复现：图内解释性文字尽量少，只保留坐标轴、必要图例与核心标注，严禁把本地路径、文件名、大段说明框塞进图片；只允许 Python（matplotlib/seaborn/scipy/pymol）或 R（ggplot2/ComplexHeatmap/patchwork）代码，输出 300 dpi PNG + SVG，严禁 AI 生图或复制原图。3. 渲染后视觉自检与迭代：核对构图、配色、标签间距与 REF 一致性；发现文字重叠、配色漂移、多余解释文字或布局不符，必须修改代码重绘后再交付。"
         )
         # Peer-to-peer cross-session agent spawning & control protocol
-        avail_agents = [a["id"] for a in agents.list_agents() if a["available"]] or list(agents.agent_ids())
+        avail_agents = [a["id"] for a in agents.detected_agents()]
         valid_agent_set = set(agents.agent_ids())
         linked_ctx = _linked_sessions_context(conn, session_id, user_id, parent_sid)
         proto_lines = [
-            'External host session: [[BRIDGE_OUT:{"target":"local:codex","title":"????","task":"????"}]]; targets: orca:codex, orca:claude, orca:dsh, local:codex, local:claude, local:dsh.',
+            'External host session: [[BRIDGE_OUT:{"target":"local:codex","title":"标题","task":"任务"}]]; targets: '
+            + ", ".join(agent_bridge.available_targets()),
             "## 跨智能体会话协同协议（平等会话 · 实时派生）",
             f"当前可用智能体：{', '.join(avail_agents)}",
             "当用户要求你调用/控制另一个智能体（如让 dsh / codex / claude 处理子任务），你可以实时派生一个连通的新对话（会出现在左侧栏当前对话下方并标为子智能体），或继续向已有子对话发指令：",
@@ -360,15 +372,17 @@ async def _run_chat(
         history = history[-24:]
 
         system_prompt = "\n\n".join(system_parts)
-        agent_id = model if model in agents.agent_ids() else "dsh"
+        agent_id = model
         _append(state, "status", {"phase": "started", "agent": agent_id})
+        full_thinking = '已加载当前账号提示词与生信工作流。' + ('自动执行模式。' if auto else '逐步确认模式，每步等待答复。') + '\n'
+        _append(state, "progress", full_thinking)
         run_started_ts = time.time() - 0.5
         turn_content = ""
         events = await _stream_single_turn(conn, user_id, model, system_prompt, history, ws, attachments, session_id)
         async for ev in events:
-            if ev["type"] == "thinking":
+            if ev["type"] == "progress":
                 full_thinking += ev["data"]
-                _append(state, "thinking", ev["data"])
+                _append(state, "progress", ev["data"])
             elif ev["type"] == "usage":
                 usage = ev["data"]
             elif ev["type"] == "content":
@@ -498,7 +512,7 @@ async def _run_chat(
                         f"## 连通子智能体对话（agent={p_item['agent']}，session_id={child_sid}）\n"
                         f"工作区：{child_ws}\n"
                         f"### 父对话共享上下文（session_id={session_id}）\n{parent_summary}\n\n"
-                        "请直接完成指派任务，并将关键结论与产出文件路径清晰汇报回父对话。"
+                        "请完成当前获授权的单步任务，并将关键结论与产出文件路径清晰汇报回父对话。\n" + system_prompt
                     )
                     peer_prompt = _cli_chat_prompt(peer_sys, child_hist)
                     try:
@@ -539,9 +553,9 @@ async def _run_chat(
                 synth_sys = system_prompt + (f"\n\n{refreshed_ctx}" if refreshed_ctx else "")
                 synth_events = await _stream_single_turn(conn, user_id, model, synth_sys, working_history, ws, None, session_id)
                 async for ev in synth_events:
-                    if ev["type"] == "thinking":
+                    if ev["type"] == "progress":
                         full_thinking += ev["data"]
-                        _append(state, "thinking", ev["data"])
+                        _append(state, "progress", ev["data"])
                     elif ev["type"] == "content":
                         current_out += ev["data"]
                         full_content += ev["data"]
@@ -589,7 +603,7 @@ async def _run_chat(
                 (status, db.now(), state["id"]),
             )
             conn.commit()
-            if full_content or full_thinking:
+            if not intro and (full_content or full_thinking):
                 db.add_usage(conn, user_id, "model_call", json.dumps({
                     "model": model, "content_len": len(full_content), "thinking_len": len(full_thinking), "usage": usage,
                 }, ensure_ascii=False))
@@ -603,7 +617,7 @@ async def _run_chat(
                 "done",
                 {
                     "message_id": assistant_msg_id,
-                    "model": model,
+                    "model": saved_model,
                     "status": state["status"],
                     "usage": usage,
                     "error": error,
@@ -864,10 +878,61 @@ def auth_claim_local_admin(request: Request, user=Depends(auth.current_user), co
 # --------------------------------------------------------------------------
 # models / settings / prompts
 # --------------------------------------------------------------------------
-@app.get("/api/agents")
-def get_agents(user=Depends(auth.current_user)):
+def _can_manage_agents(request, user):
+    if not user["is_admin"] or not _is_loopback_request(request):
+        return False
+    origin = request.headers.get("origin")
+    return not origin or origin == str(request.base_url).rstrip("/")
+
+
+@app.get("/api/agents", summary="本机智能体")
+def get_agents(request: Request, refresh: bool = False, manage: bool = False, user=Depends(auth.current_user)):
+    if refresh:
+        agents.refresh_discovery()
     alist = agents.list_agents()
-    return {"ok": True, "agents": alist, "detected": sum(1 for a in alist if a["available"])}
+    allowed = _can_manage_agents(request, user)
+    response = {"ok": True, "agents": alist, "detected": sum(a["available"] for a in alist),
+                "can_manage": allowed}
+    if manage and allowed:
+        registry = agents.definitions()
+        response["profiles"] = {k: v["profile"] for k, v in registry.items() if v.get("custom")}
+        known = {Path(b).stem.lower() for v in registry.values() for b in v["bins"]}
+        response["candidates"] = agent_registry.candidates(agents._search_path(), known)
+    if not allowed:
+        for item in alist:
+            item.pop("path", None)
+    return response
+
+
+@app.put("/api/agents/{agent_id}", summary="保存本机智能体")
+def save_agent(request: Request, agent_id: str, payload: dict = Body(...), user=Depends(auth.current_user)):
+    if not _can_manage_agents(request, user):
+        raise HTTPException(403, "仅限本机管理员")
+    try:
+        agents.refresh_discovery()
+        agent_registry.update(agent_id, payload, agents.AGENT_DEFS, agents._find_binary)
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(400, "无法访问本机 Agent 路径或配置") from exc
+    return {"ok": True, "id": agent_id}
+
+
+@app.delete("/api/agents/{agent_id}", summary="移除本机智能体配置")
+def remove_agent(request: Request, agent_id: str, user=Depends(auth.current_user), conn=Depends(get_conn)):
+    if not _can_manage_agents(request, user):
+        raise HTTPException(403, "仅限本机管理员")
+    try:
+        agent_registry.update(agent_id, None, agents.AGENT_DEFS, agents._find_binary)
+    except KeyError as exc:
+        raise HTTPException(404, "未找到自定义 Agent") from exc
+    except (ValueError, OSError) as exc:
+        raise HTTPException(400, "无法移除该配置") from exc
+    if db.get_setting(conn, "default_model", "") == agent_id:
+        available = agents.detected_agents()
+        db.set_setting(conn, "default_model", available[0]["id"] if available else "dsh")
+        conn.commit()
+    return {"ok": True}
 
 
 @app.get("/api/models")
@@ -875,7 +940,7 @@ async def models(user=Depends(auth.current_user), conn=Depends(get_conn)):
     alist = agents.list_agents()
     # Only agents actually installed on this host are offered in the picker.
     detected = [a for a in alist if a["available"]]
-    source = detected or alist
+    source = detected
     ms = [
         {"id": a["id"], "label": a["label"], "owned_by": "agent", "available": a["available"], "hint": a["hint"]}
         for a in source
@@ -893,9 +958,13 @@ async def orchestrate(payload: dict = Body(...), user=Depends(auth.current_user)
         raise HTTPException(status_code=400, detail="编排目标不能为空")
     _require_local_model(payload.get("model"))
     requested = payload.get("agents") or []
+    if not isinstance(requested, list) or len(requested) > 4:
+        raise HTTPException(400, "请选择 1 到 4 个 Agent")
     for agent_id in requested:
         _require_local_model(agent_id)
-    ids = [str(x) for x in requested if str(x) in agents.agent_ids()][:4]
+        if agent_id not in agents.agent_ids():
+            raise HTTPException(400, "未知的 Agent")
+    ids = requested
     if not ids:
         raise HTTPException(status_code=400, detail="至少选择一个 Agent")
     mode = "sequential" if str(payload.get("mode")) == "sequential" else "parallel"
@@ -916,7 +985,7 @@ async def orchestrate(payload: dict = Body(...), user=Depends(auth.current_user)
         db.add_usage(conn, user["id"], "agent_call", json.dumps({
             "agent": r["agent"], "ok": r["ok"], "output_len": len(r["output"]), "exit_code": r["exit_code"],
         }, ensure_ascii=False))
-    return {"ok": True, "run_id": run_id, "mode": mode, "workspace": str(ws), "results": results}
+    return {"ok": all(r["ok"] for r in results), "run_id": run_id, "mode": mode, "workspace": str(ws), "results": results}
 
 
 @app.get("/api/settings")
@@ -1041,6 +1110,7 @@ def _session_dict(r) -> dict:
         "compute": r["compute"],
         "agent_auto": bool(r["agent_auto"]),
         "selected_skills": json.loads(r["selected_skills"] or "[]"),
+        "sop_id": r['sop_id'],
         "sub_agents": sub_agents,
         "parent_session_id": parent_sid,
         "work_dir": raw_dir,
@@ -1110,14 +1180,46 @@ def list_sessions(user=Depends(auth.current_user), conn=Depends(get_conn)):
 
 
 @app.post("/api/sessions")
-def create_session(payload: dict = Body(default={}), user=Depends(auth.current_user), conn=Depends(get_conn)):
+def create_chat_session(request: Request, payload: dict = Body(default={}), user=Depends(auth.current_user), conn=Depends(get_conn)):
+    # Resolve the destination before inserting a conversation. Only a local
+    # browser may supply arbitrary paths. Named projects stay under the account.
+    choices = {"workspace_name", "workspace_session_id", "work_dir"}.intersection(payload)
+    if len(choices) > 1:
+        raise HTTPException(400, "请只选择一个工作区")
+    work_dir = None
+    if "workspace_session_id" in payload:
+        source = _get_session(conn, str(payload["workspace_session_id"]), user["id"])
+        work_dir = _validate_custom_work_dir(_session_dict(source)["effective_work_dir"])
+    elif "workspace_name" in payload:
+        name = str(payload["workspace_name"] or "").strip()
+        if not name or len(name) > 80 or name.endswith(".") or re.search(r'[<>:"/\\|?*\x00-\x1f]', name):
+            raise HTTPException(400, "请使用合法的工作区名称，最多 80 个字符")
+        root = config.WORKSPACES_DIR.resolve() / f"user-{user['id']}"
+        target = (root / name).resolve()
+        if target.parent != root:
+            raise HTTPException(400, "工作区目录无效")
+        work_dir = _validate_custom_work_dir(str(target), create_if_missing=True)
+    elif "work_dir" in payload:
+        _require_local_execution(request)
+        work_dir = _validate_custom_work_dir(str(payload["work_dir"] or ""), bool(payload.get("create_if_missing")))
+        if not work_dir:
+            raise HTTPException(400, "请选择工作区目录")
+    return create_session(payload, user, conn, work_dir=work_dir)
+
+
+def create_session(payload, user, conn, *, work_dir=None):
     sid = "s-" + secrets.token_urlsafe(12)
     model = payload.get("model") or db.get_setting(conn, "default_model", "dsh")
+    if not payload.get("model"):
+        installed = [a["id"] for a in agents.detected_agents()]
+        if model not in installed:
+            model = installed[0] if installed else "dsh"
     _require_local_model(model)
     compute = payload.get("compute") or db.get_setting(conn, "default_compute", "local")
     title = payload.get("title") or "新对话"
-    default_ws = db.get_setting(conn, "default_workspace", "")
-    work_dir = default_ws if (default_ws and Path(default_ws).is_dir()) else ""
+    if work_dir is None:
+        default_ws = db.get_setting(conn, f"default_workspace:{user['id']}", "")
+        work_dir = default_ws if (default_ws and Path(default_ws).is_dir()) else ""
     ts = db.now()
     conn.execute(
         "INSERT INTO sessions(id,user_id,title,model,compute,agent_auto,selected_skills,work_dir,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -1150,7 +1252,7 @@ def set_session_workspace(
     if set_default:
         if resolved:
             _require_local_execution(request)
-        db.set_setting(conn, "default_workspace", resolved)
+        db.set_setting(conn, f"default_workspace:{user['id']}", resolved)
     conn.commit()
     row = conn.execute("SELECT * FROM sessions WHERE id=?", (session_id,)).fetchone()
     return {"ok": True, "session": _session_dict(row)}
@@ -1308,6 +1410,11 @@ def update_session(session_id: str, payload: dict = Body(...), user=Depends(auth
     row = _get_session(conn, session_id, user["id"])
     fields = []
     vals = []
+    if 'sop_id' in payload:
+        sop_id = payload['sop_id']
+        if not isinstance(sop_id, str) or (sop_id and not chat_workflow.sop_definition(sop_id)):
+            raise HTTPException(400, '未知标准 SOP')
+        fields.append('sop_id=?'); vals.append(sop_id)
     if "title" in payload and payload["title"] is not None:
         fields.append("title=?"); vals.append(str(payload["title"]))
     if "model" in payload and payload["model"]:
@@ -1394,6 +1501,8 @@ async def chat_send(payload: dict = Body(...), user=Depends(auth.current_user), 
             bool(payload.get("use_rag", False)),
             str(payload.get("target_sub_agent") or ""),
             int(payload.get("max_rounds") or 2),
+            intro=(payload.get("allow_intro", True) and not attachments
+                   and not payload.get("target_sub_agent") and chat_workflow.wants_intro(message)),
         )
     )
     RUN_TASKS[run_id] = task
@@ -1701,14 +1810,23 @@ async def upload_skill(file: UploadFile = File(...), user=Depends(auth.current_u
     created = []
     try:
         items = []
-        if zipfile.is_zipfile(Path(file.filename or "x.zip")):
-            import io
-
-            with zipfile.ZipFile(io.BytesIO(raw)) as z:
-                for name in z.namelist():
-                    if name.lower().endswith("skill.md"):
-                        txt = z.read(name).decode("utf-8", errors="replace")
-                        items.append((Path(name).parent.name or "技能", txt))
+        stream = io.BytesIO(raw)
+        if zipfile.is_zipfile(stream):
+            try:
+                with zipfile.ZipFile(stream) as z:
+                    for entry in z.infolist():
+                        if entry.is_dir() or Path(entry.filename).name.lower() != "skill.md":
+                            continue
+                        if entry.file_size > 1024 * 1024:
+                            raise HTTPException(413, "单个 SKILL.md 超过 1 MiB")
+                        txt = z.read(entry).decode("utf-8", errors="replace")
+                        items.append((Path(entry.filename).parent.name or "技能", txt))
+                        if len(items) == 20:
+                            break
+            except (zipfile.BadZipFile, RuntimeError, NotImplementedError) as exc:
+                raise HTTPException(400, "无法读取技能压缩包") from exc
+        elif (file.filename or "").lower().endswith(".zip"):
+            raise HTTPException(400, "无效的技能压缩包")
         else:
             txt = raw.decode("utf-8", errors="replace")
             stem = Path(file.filename or "技能").stem
@@ -2005,8 +2123,9 @@ def ssh_delete_host(host_id: str, user=Depends(auth.current_user), conn=Depends(
     return {"ok": True}
 
 
-@app.post("/api/ssh/test")
-async def ssh_test(payload: dict = Body(...), user=Depends(auth.current_user), conn=Depends(get_conn)):
+@app.post("/api/ssh/test", include_in_schema=False)
+@app.post("/api/ssh/check", summary="检查 SSH 连接")
+async def ssh_check(payload: dict = Body(...), user=Depends(auth.current_user), conn=Depends(get_conn)):
     host_id = str(payload.get("id") or "").strip()
     if not host_id:
         raise HTTPException(status_code=400, detail="id 不能为空")

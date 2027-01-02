@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import { api } from "../api";
+import { PET_PORTRAIT } from "./Avatars";
 
 const KEY_ENABLED = "bio-pet-enabled";
 const KEY_SIZE = "bio-pet-size";
@@ -24,19 +25,50 @@ type CostumeId =
   | "late_night_coffee"
   | "centrifuge_spin";
 
-const COSTUMES: { id: CostumeId; label: string; short: string; src: string; webm?: string; scale: number; line: string }[] = [
-  { id: "default", label: "日常待机 A", short: "待机A", src: "/pet/biologist-chibi.png?v=2", webm: "/pet/webm/biopet_idle_cdance20.webm", scale: 1.0, line: "又是被导师叫来补实验的一天，先跑个 DEG 压压惊…" },
-  { id: "idle_calm_2", label: "日常待机 B", short: "待机B", src: "/pet/biologist-chibi.png?v=2", webm: "/pet/webm/biopet_idle_cdance25.webm", scale: 1.0, line: "静静等你发需求，随时可以跑分析…" },
-  { id: "glasses_reading", label: "戴眼镜看书", short: "看文献", src: "/pet/costumes/glasses_reading_alpha.png", webm: "/pet/webm/biopet_glasses_reading_cd20.webm", scale: 1.481, line: "这篇 CNS 方法写得像天书，先扫个雷防撤稿！" },
-  { id: "pcr_pipette", label: "做 PCR 加样", short: "做PCR", src: "/pet/costumes/pcr_pipette_alpha.png", webm: "/pet/webm/biopet_pcr_pipette_cd20.webm", scale: 1.487, line: "祈祷这锅 PCR 别再不出条带了，8 连排盖紧！" },
-  { id: "clean_bench", label: "超净台操作", short: "超净台", src: "/pet/costumes/clean_bench_alpha.png", webm: "/pet/webm/biopet_clean_bench_wan3.webm", scale: 1.504, line: "75% 酒精猛喷，今日许愿细胞和菌都不污染 🙏" },
-  { id: "running_gel_plate", label: "摇菌小跑", short: "摇菌", src: "/pet/costumes/running_gel_plate_alpha.png", webm: "/pet/webm/biopet_running_gel_plate_wan3.webm", scale: 1.562, line: "37℃ 220rpm 狂摇中！赶在组会前送测序！" },
-  { id: "inspect_petri", label: "看培养皿", short: "培养皿", src: "/pet/costumes/inspect_petri_alpha.png", webm: "/pet/webm/biopet_inspect_petri_wan3.webm", scale: 1.504, line: "终于长阳性克隆了！快拍下来发给师兄保平安 ✨" },
-  { id: "microscope_look", label: "看荧光显微镜", short: "显微镜", src: "/pet/costumes/microscope_look_alpha.png", webm: "/pet/webm/biopet_microscope_look_cd20.webm", scale: 0.955, line: "这视野荧光信号超亮！快截 300 dpi 放进 Figure 1！" },
-  { id: "gel_electrophoresis", label: "跑电泳看胶", short: "电泳胶", src: "/pet/costumes/gel_electrophoresis_alpha.png", webm: "/pet/webm/biopet_gel_electrophoresis_cd20.webm", scale: 0.907, line: "哇！条带超亮超单一，无杂带无引物二聚体！" },
-  { id: "late_night_coffee", label: "熬夜写论文", short: "续命咖", src: "/pet/costumes/late_night_coffee_alpha.png", webm: "/pet/webm/biopet_late_night_coffee_cd20.webm", scale: 0.922, line: "凌晨两点冰美式续命，改完这段就睡觉（才怪）" },
-  { id: "centrifuge_spin", label: "高速离心配平", short: "离心机", src: "/pet/costumes/centrifuge_spin_alpha.png", webm: "/pet/webm/biopet_centrifuge_spin_cd20.webm", scale: 0.926, line: "EP 管必须严格对称配平，不然离心机要起飞了！" },
+type Costume = { id: CostumeId; label: string; short: string; src: string; webm: string; frame: [number, number, number]; line: string };
+
+// Median visible bounds of each 480px WebM: horizontal center, baseline, height.
+// The transparent padding varies considerably between clips.
+const COSTUMES: Costume[] = [
+  { id: "default", label: "日常待机 A", short: "待机A", src: PET_PORTRAIT, webm: "/pet/webm/biopet_idle_cdance20.webm", frame: [246.5, 440, 400], line: "又是被导师叫来补实验的一天，先跑个 DEG 压压惊…" },
+  { id: "idle_calm_2", label: "日常待机 B", short: "待机B", src: PET_PORTRAIT, webm: "/pet/webm/biopet_idle_cdance25.webm", frame: [246.5, 440, 403], line: "静静等你发需求，随时可以跑分析…" },
+  { id: "glasses_reading", label: "戴眼镜看书", short: "看文献", src: "/pet/costumes/glasses_reading_alpha.png", webm: "/pet/webm/biopet_glasses_reading_cd20.webm", frame: [240, 376, 272], line: "这篇 CNS 方法写得像天书，先扫个雷防撤稿！" },
+  { id: "pcr_pipette", label: "做 PCR 加样", short: "做PCR", src: "/pet/costumes/pcr_pipette_alpha.png", webm: "/pet/webm/biopet_pcr_pipette_cd20.webm", frame: [241, 375, 268], line: "祈祷这锅 PCR 别再不出条带了，8 连排盖紧！" },
+  { id: "clean_bench", label: "超净台操作", short: "超净台", src: "/pet/costumes/clean_bench_alpha.png", webm: "/pet/webm/biopet_clean_bench_wan3.webm", frame: [236, 372, 267], line: "75% 酒精猛喷，今日许愿细胞和菌都不污染 🙏" },
+  { id: "running_gel_plate", label: "摇菌小跑", short: "摇菌", src: "/pet/costumes/running_gel_plate_alpha.png", webm: "/pet/webm/biopet_running_gel_plate_wan3.webm", frame: [235, 366, 259], line: "37℃ 220rpm 狂摇中！赶在组会前送测序！" },
+  { id: "inspect_petri", label: "看培养皿", short: "培养皿", src: "/pet/costumes/inspect_petri_alpha.png", webm: "/pet/webm/biopet_inspect_petri_wan3.webm", frame: [239, 371, 265], line: "终于长阳性克隆了！快拍下来发给师兄保平安 ✨" },
+  { id: "microscope_look", label: "看荧光显微镜", short: "显微镜", src: "/pet/costumes/microscope_look_alpha.png", webm: "/pet/webm/biopet_microscope_look_cd20.webm", frame: [239, 442, 416], line: "这视野荧光信号超亮！快截 300 dpi 放进 Figure 1！" },
+  { id: "gel_electrophoresis", label: "跑电泳看胶", short: "电泳胶", src: "/pet/costumes/gel_electrophoresis_alpha.png", webm: "/pet/webm/biopet_gel_electrophoresis_cd20.webm", frame: [238, 456, 443], line: "哇！条带超亮超单一，无杂带无引物二聚体！" },
+  { id: "late_night_coffee", label: "熬夜写论文", short: "续命咖", src: "/pet/costumes/late_night_coffee_alpha.png", webm: "/pet/webm/biopet_late_night_coffee_cd20.webm", frame: [240, 454, 437], line: "凌晨两点冰美式续命，改完这段就睡觉（才怪）" },
+  { id: "centrifuge_spin", label: "高速离心配平", short: "离心机", src: "/pet/costumes/centrifuge_spin_alpha.png", webm: "/pet/webm/biopet_centrifuge_spin_cd20.webm", frame: [240, 452, 430], line: "EP 管必须严格对称配平，不然离心机要起飞了！" },
 ];
+
+function clipTransform([center, bottom, height]: Costume["frame"]) {
+  // Match the resting pose in a fixed square. Percentages follow user zoom.
+  const scale = 400 / height;
+  const x = (240 - center * scale) / 480;
+  const y = (440 - bottom * scale) / 480;
+  return `translate(${x * 100}%, ${y * 100}%) scale(${scale})`;
+}
+
+function PetClip({ clip, loop, onEnd }: { clip: Costume; loop: boolean; onEnd: () => void }) {
+  // Leave the previous frame in place until the new clip has decoded its first frame.
+  const [shown, setShown] = useState(clip);
+  return (shown === clip ? [shown] : [shown, clip]).map(item => (
+    <video
+      key={item.id}
+      className="biopet-chibi-video"
+      src={item.webm}
+      autoPlay
+      loop={loop}
+      muted
+      playsInline
+      onLoadedData={() => { if (item === clip) setShown(item); }}
+      onEnded={() => { if (item === clip && !loop) onEnd(); }}
+      style={{ transform: clipTransform(item.frame), visibility: item === shown ? "visible" : "hidden" }}
+    />
+  ));
+}
 
 function readCostume(): CostumeId {
   try {
@@ -394,7 +426,7 @@ export default function BioPetOverlay({ enabled, size, onNavigate, onSendToChat,
     setCostume(next.id);
     saveCostume(next.id);
     bumpAffinity(1);
-    triggerCelebrate(1400, next.line);
+    showSpeech(next.line);
   }
 
   function toggleAutoCostume() {
@@ -635,9 +667,9 @@ export default function BioPetOverlay({ enabled, size, onNavigate, onSendToChat,
     return () => window.removeEventListener("bio-pet-event", onPetEvent as EventListener);
   }, [enabled]);
 
-  // Cursor parallax, throttled to one update per animation frame.
+  // Cursor parallax belongs to the companion card only.
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || mode !== "companion") return;
     let raf: number | null = null;
     let target = { x: 0, y: 0 };
     const onPointerMove = (ev: PointerEvent) => {
@@ -659,7 +691,7 @@ export default function BioPetOverlay({ enabled, size, onNavigate, onSendToChat,
       window.removeEventListener("pointermove", onPointerMove);
       if (raf !== null) window.cancelAnimationFrame(raf);
     };
-  }, [enabled]);
+  }, [enabled, mode]);
 
   // Keep the pet and the draggable card inside the viewport on resize.
   useEffect(() => {
@@ -723,7 +755,7 @@ export default function BioPetOverlay({ enabled, size, onNavigate, onSendToChat,
     };
   }, [menuOpen]);
 
-  // Preload all 10 live WebMs metadata lightly; idle <-> action switching is driven by video `onEnded`!
+  // Preload the still images for the minimized pet.
   useEffect(() => {
     if (!enabled) return;
     COSTUMES.forEach((c) => {
@@ -747,21 +779,10 @@ export default function BioPetOverlay({ enabled, size, onNavigate, onSendToChat,
 
   const working = baseState === "working";
   const bubbleText = speech || (working ? WORKING_LINES[workIdx % WORKING_LINES.length] : "");
-  const availableClips = status.available_clips || [];
-  const useLive2d = false;
-  const resolvedClip = "idle";
-  const activeCostume = COSTUMES.find((c) => c.id === costume) || COSTUMES[0];
-  // Smoothly switch to dynamic airborne running pose while flung through the air!
-  const spriteSrc = flying
-    ? "/pet/costumes/running_gel_plate_alpha.png"
-    : activeCostume.src;
-  const mediaScale = flying ? 1.562 : activeCostume.scale;
+  const activeCostume = COSTUMES.find(c => c.id === costume) || COSTUMES[0];
+  const clip = flying ? COSTUMES.find(c => c.id === "running_gel_plate")! : activeCostume;
   const heroTransform =
     `translate3d(${(-tilt.x * 7).toFixed(2)}px, ${(-tilt.y * 5).toFixed(2)}px, 0) scale(1.06)`;
-  const chibiTransform = flying
-    ? `rotate(${flightAngle.toFixed(1)}deg) scale(${(mediaScale * 1.04).toFixed(3)}, ${(mediaScale * 0.96).toFixed(3)})`
-    : `perspective(720px) rotateY(${(tilt.x * 14).toFixed(2)}deg) rotateX(${(-tilt.y * 10).toFixed(2)}deg) ` +
-      `translate3d(${(tilt.x * 6).toFixed(2)}px, ${(tilt.y * 5).toFixed(2)}px, 0) scale(${mediaScale.toFixed(3)})`;
 
   return (
     <div className="biopet-layer">
@@ -770,7 +791,7 @@ export default function BioPetOverlay({ enabled, size, onNavigate, onSendToChat,
           <div
             ref={chibiRef}
             className={"biopet-chibi " + displayState + (flying ? " flying" : "") + (menuOpen ? " menu-open" : "")}
-            style={{ "--pet-size": `${localSize}px` } as CSSProperties}
+            style={{ "--pet-size": `${localSize}px`, "--pet-bottom": `${pos.bottom}px` } as CSSProperties}
             role="button"
             tabIndex={0}
             aria-label="生物学家大肥鱼桌宠，左键点击互动，拖动甩飞，滚轮调大小，右键打开菜单"
@@ -863,48 +884,14 @@ export default function BioPetOverlay({ enabled, size, onNavigate, onSendToChat,
                 </g>
               </svg>
             )}
-            <div
-              key={flying ? "flying" : costume === "default" || costume === "idle_calm_2" ? "idle-group" : costume}
-              className={"biopet-chibi-figure" + (!flying && costume !== "default" && costume !== "idle_calm_2" ? " swap-in" : "")}
-            >
-              {!flying && costume !== "default" && costume !== "idle_calm_2" && (
-                <div className="biopet-morph-fx" aria-hidden="true" />
+            <div className="biopet-chibi-figure" style={flying ? { transform: `rotate(${flightAngle}deg)` } : undefined}>
+              {!flying && !IDLE_IDS.includes(costume) && (
+                <div key={costume} className="biopet-morph-fx" aria-hidden="true" />
               )}
-              {flying ? (
-                <video
-                  className="biopet-chibi-video"
-                  src="/pet/webm/biopet_running_gel_plate_wan3.webm"
-                  autoPlay
-                  loop
-                  muted
-                  playsInline
-                  style={{ transform: chibiTransform }}
-                />
-              ) : activeCostume.webm ? (
-                <video
-                  key={activeCostume.webm}
-                  className="biopet-chibi-video"
-                  src={activeCostume.webm}
-                  autoPlay
-                  loop={!autoCostume}
-                  muted
-                  playsInline
-                  onEnded={() => {
-                    if (autoCostume && !flying) advanceCostume();
-                  }}
-                  style={{ transform: chibiTransform }}
-                />
-              ) : (
-                <img
-                  className="biopet-chibi-img"
-                  src={spriteSrc}
-                  alt={activeCostume.label}
-                  draggable={false}
-                  style={{ transform: chibiTransform }}
-                />
-              )}
+              <PetClip clip={clip} loop={flying || !autoCostume} onEnd={advanceCostume} />
             </div>
-            <div className={"biopet-actionbar" + (menuOpen ? " open" : "")} role="menu" aria-label="桌宠右键菜单">
+            <div className={"biopet-actionbar" + (menuOpen ? " open" : "")} role="menu" aria-label="桌宠右键菜单"
+              style={pos.right + localSize + 114 > window.innerWidth ? { left: "calc(100% + 10px)", right: "auto" } : undefined}>
               <div className="biopet-size-row">
                 <button type="button" className="biopet-act biopet-act-sz" onClick={() => applySize(localSize - 24)} title="缩小桌宠（也可直接滚动鼠标滚轮）">
                   －
@@ -917,7 +904,7 @@ export default function BioPetOverlay({ enabled, size, onNavigate, onSendToChat,
               <button type="button" className="biopet-act" onClick={cycleCostume} title="手动切换下一套科研装扮">
                 🥼 {activeCostume.short}
               </button>
-              <button type="button" className="biopet-act" onClick={toggleAutoCostume} title="开启 / 关闭 10 套科研装扮自动轮换">
+              <button type="button" className="biopet-act" onClick={toggleAutoCostume} title="开启 / 关闭科研装扮自动轮换">
                 {autoCostume ? "🔄 自动" : "📌 固定"}
               </button>
               <button type="button" className="biopet-act" onClick={() => switchMode("companion")} title="打开生物学家大肥鱼伴读卡片">

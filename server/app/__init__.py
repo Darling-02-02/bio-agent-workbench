@@ -1,1 +1,1 @@
-# YCFS replica backend
+"""Bio-Agent Workbench backend."""

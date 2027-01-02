@@ -356,6 +356,8 @@ def init_db() -> None:
         if column not in ssh_columns:
             conn.execute(f"ALTER TABLE ssh_hosts ADD COLUMN {column} TEXT NOT NULL DEFAULT {default}")
     session_columns = {r['name'] for r in conn.execute('PRAGMA table_info(sessions)')}
+    if 'sop_id' not in session_columns:
+        conn.execute("ALTER TABLE sessions ADD COLUMN sop_id TEXT NOT NULL DEFAULT ''")
     if 'work_dir' not in session_columns:
         conn.execute("ALTER TABLE sessions ADD COLUMN work_dir TEXT NOT NULL DEFAULT ''")
     if 'sub_agents' not in session_columns:

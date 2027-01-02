@@ -108,13 +108,15 @@ class RemoteProbe(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(lab["port"], 2222)
         self.assertTrue(lab["identity_file"].endswith("lab_key"))
 
-    def test_build_command_for_config_alias(self):
+    @patch.object(ssh_manager, "ssh_path", return_value="ssh")
+    def test_build_command_for_config_alias(self, _ssh_path):
         host = {"source": "config", "alias": "lab", "host": "192.168.1.10", "port": 2222, "username": "alice", "identity_file": ""}
         cmd = ssh_manager.build_command(host, "uname -a")
         self.assertEqual(cmd[-2:], ["lab", "uname -a"])
         self.assertNotIn("-p", cmd)
 
-    def test_build_command_for_manual_host(self):
+    @patch.object(ssh_manager, "ssh_path", return_value="ssh")
+    def test_build_command_for_manual_host(self, _ssh_path):
         host = {"source": "manual", "alias": "", "host": "10.0.0.5", "port": 2200, "username": "bob", "identity_file": "~/.ssh/id_test"}
         cmd = ssh_manager.build_command(host, "whoami")
         self.assertEqual(cmd[-1], "whoami")
@@ -122,6 +124,11 @@ class RemoteProbe(unittest.IsolatedAsyncioTestCase):
         self.assertIn("-p", cmd)
         self.assertIn("2200", cmd)
         self.assertIn("-i", cmd)
+
+    def test_missing_ssh_client_has_actionable_error(self):
+        with patch.object(ssh_manager, "ssh_path", return_value=None):
+            with self.assertRaisesRegex(RuntimeError, "OpenSSH"):
+                ssh_manager.build_command({"source": "manual", "host": "example.invalid"}, "pwd")
 
     def test_validation_rejects_bad_input(self):
         with self.assertRaises(ValueError):
@@ -145,7 +152,8 @@ class RemoteProbe(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(ssh_manager.list_hosts(conn)["hosts"], [])
         conn.close()
 
-    def test_password_and_key_text_encrypted_and_never_leaked(self):
+    @patch.object(ssh_manager, "ssh_path", return_value="ssh")
+    def test_password_and_key_text_encrypted_and_never_leaked(self, _ssh_path):
         from app import config
         conn = sqlite3.connect(":memory:")
         conn.row_factory = sqlite3.Row

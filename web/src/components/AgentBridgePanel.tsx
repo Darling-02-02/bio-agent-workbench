@@ -129,6 +129,7 @@ export default function AgentBridgePanel({ session, selectSession, navigate, ref
           <span className="chip">仅限本机回环</span>
         </div>
         <div className="muted small mono bridge-endpoint">{info?.base_url || "—"} /api/bridge/sessions</div>
+        {info?.token ? <>
         <label>Bridge Token
           <input className="mono" aria-label="Bridge Token" readOnly type={showToken ? "text" : "password"} value={info?.token || ""} autoComplete="off" />
         </label>
@@ -141,7 +142,8 @@ export default function AgentBridgePanel({ session, selectSession, navigate, ref
           {([["powershell", "PowerShell"], ["curl", "cURL"], ["python", "Python"], ["mcp", "MCP"]] as const).map(([id, label]) =>
             <button key={id} className={"btn sm " + (snippet === id ? "active" : "")} aria-pressed={snippet === id} onClick={() => setSnippet(id)}>{label}</button>)}
         </div><button className="btn sm" disabled={!info?.snippets[snippet] || rotating} onClick={() => info && void copy(info.snippets[snippet])}>复制代码</button></div>
-        <pre className="log-box bridge-snippet" tabIndex={0}>{info?.snippets[snippet] || (loading ? "加载中…" : "暂无内容")}</pre>
+        <pre className="log-box bridge-snippet" tabIndex={0}>{showToken ? info.snippets[snippet] : info.snippets[snippet]?.split(info.token).join("••••••••")}</pre>
+        </> : info && <span className="muted">凭据由本机管理员管理</span>}
       </section>
       <section className="card">
         <h3>工作台反向新建外部 Agent 会话（Outbound）</h3>

@@ -8,7 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyTitle>灵敏度加满的工作台</AssemblyTitle>
     <Product>灵敏度加满的工作台</Product>
-    <Version>0.4.0-dev</Version>
+    <Version>0.4.0</Version>
     <AssemblyVersion>0.4.0.0</AssemblyVersion>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationIcon>app.ico</ApplicationIcon>

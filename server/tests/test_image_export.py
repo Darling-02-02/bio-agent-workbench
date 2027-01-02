@@ -93,6 +93,7 @@ class TestImageExportAndPrompts(unittest.IsolatedAsyncioTestCase):
             self.assertIn("不得擅自跳步", body)
         parts = main._skill_prompt_parts([{"name": "demo", "body": "step"}])
         joined = "\n".join(parts)
-        self.assertIn("## 已挂载 Skill 标准 SOP（最高执行优先级）", joined)
+        self.assertIn("## 已挂载 Skill 标准 SOP（方法与质控约束）", joined)
+        self.assertIn("每一步开始前必须询问并等待用户确认", joined)
         self.assertIn("严禁擅自跳步", joined)
         self.assertEqual(main._skill_prompt_parts([]), [])

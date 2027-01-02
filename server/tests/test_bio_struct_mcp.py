@@ -179,10 +179,10 @@ class StructApiTests(BackendCase):
             result=await main.app_version()
         self.assertEqual(result['version'],config.APP_VERSION);self.assertFalse(result['checked'])
         self.assertEqual((await self.client.get('/api/app/version')).status_code,200)
-        response=httpx.Response(200,json=[{'tag_name':'v0.4.0','prerelease':False,'html_url':'https://github.com/Darling-02-02/bio-agent-workbench/releases/tag/v0.4.0'}],request=httpx.Request('GET','https://api.github.com'))
+        response=httpx.Response(200,json=[{'tag_name':'v0.4.1','prerelease':False,'html_url':'https://github.com/Darling-02-02/bio-agent-workbench/releases/tag/v0.4.1'}],request=httpx.Request('GET','https://api.github.com'))
         with patch.object(httpx.AsyncClient,'get',new=AsyncMock(return_value=response)):
             checked=await main.app_version(1)
-        self.assertTrue(checked['checked']);self.assertTrue(checked['has_update']);self.assertEqual(checked['latest_version'],'0.4.0')
+        self.assertTrue(checked['checked']);self.assertTrue(checked['has_update']);self.assertEqual(checked['latest_version'],'0.4.1')
         with patch.object(httpx.AsyncClient,'get',new=AsyncMock(side_effect=httpx.ConnectError('offline'))):
             self.assertFalse((await main.app_version(1))['checked'])
 

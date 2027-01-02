@@ -1,75 +1,67 @@
-# Only for you Bio
+# Only for you Bio · 肥鱼科研工作台
 
-> 引导式、纯本机、可复现的生物信息学 AI 工作台（Local-First Bioinformatics AI Workbench）
+[![Workbench CI](https://github.com/Darling-02-02/bio-agent-workbench/actions/workflows/verify.yml/badge.svg)](https://github.com/Darling-02-02/bio-agent-workbench/actions/workflows/verify.yml)
 
-- **在线宣传页（GitHub Pages）**：<https://darling-02-02.github.io/bio-agent-workbench/>
-- **GitHub 仓库**：<https://github.com/Darling-02-02/bio-agent-workbench>
+在本机管理科研工作区、对话、文献和分析交付物。选择已安装的 Agent CLI，可在同一工作区内开多条对话，也可让多个 Agent 分工完成任务。
 
----
+[下载应用包](https://github.com/Darling-02-02/bio-agent-workbench/releases) · [部署说明](DEPLOY.md) · [对话与 SOP](CHAT_WORKFLOW.md) · [接口清单](server/API.md) · [项目主页](https://darling-02-02.github.io/bio-agent-workbench/)
 
-## 核心特性
+## 本机启动
 
-- **引导式对话 SOP**：上传数据路径、分析需求或参考图后，AI 会先确认数据位置、编程语言（Python / R）、统计阈值与输出格式，再执行可复现脚本，并在回复中提供简洁的 **论文 Methods 溯源卡**。
-- **纯本机 Agent CLI 编排**：不内置第三方中转 API，直接调用本机已安装的 **DeepSeek Harness / Codex / Claude / Antigravity** 等 AI 引擎，研究数据不出本机。
-- **28 套科研模板 + iTOL 进化树工作台**：覆盖差异表达、富集分析、单细胞、空间转录组、AlphaFold3、多组学桑基图、雷达图、环形进化树等，全部支持导出 **300 dpi PNG + 可编辑 SVG**。
-- **标准 SOP 流水线**：内置 Bulk RNA-seq、通路富集 ORA、KM 生存分析、单细胞 QC 等标准化流程，参数透明、可追溯。
-- **开源生信集市**：聚合优质开源生信项目与实时 GitHub Star，支持按登录用户独立收藏、分享与一键载入对话。
-- **MCP 53 工具 & 参考文献速递**：内置生信数据库（含 Open Targets / ChEMBL / AlphaFold / ClinicalTrials）、TBtools / BioCLI 与 PyMOL 分子分析工具；支持 PubMed 检索与本地 RAG 知识库。
-- **10 套透明动态科研桌宠（BioPet）**：基于 VP9-alpha 透明 `.webm` 动图，支持右键菜单换装、缩放、双链 DNA 旋转环与拖拽甩飞互动。
-- **GitHub 快捷登录 & 多账号隔离**：支持 GitHub 一键登录与邮箱注册；每个账号拥有独立的会话、工作区与**可自由编辑的系统提示词**。
+下载并解压发布页中的 `OnlyForYouBio.zip`，或克隆本仓库。两种方式都包含构建好的前端。需要 Python 3.11 或更高版本，持续集成使用 Python 3.13。
 
----
+在项目根目录打开终端，按系统选择一组命令。
 
-## 30 秒本地启动
+**Windows PowerShell**
 
-### 后端 + 前端一体启动
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r server/requirements.txt
+.\.venv\Scripts\python.exe server/run_server.py
+```
+
+**Linux / macOS**
 
 ```bash
-git clone https://github.com/Darling-02-02/bio-agent-workbench.git
-cd bio-agent-workbench/server
-python -m pip install -r requirements.txt
-# Windows PowerShell:
-$env:YCFS_ENABLE_LOCAL_EXECUTION = "1"
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+python3 -m venv .venv
+.venv/bin/python -m pip install -r server/requirements.txt
+.venv/bin/python server/run_server.py
 ```
 
-浏览器打开 `http://127.0.0.1:8000/`，点击 **`GitHub 快捷登录`**（或展开「其他登录方式」注册个人账号）即可开始使用。
+打开 [工作台](http://127.0.0.1:8000/)，注册个人账号，创建工作区。可用 [健康检查](http://127.0.0.1:8000/api/health) 核对后端，在 [交互式 API 文档](http://127.0.0.1:8000/docs) 查看参数。
 
-### 前端开发构建（可选）
+## 使用路径
+
+1. 在服务所在电脑安装并登录所用的 Agent CLI。在「设置 → 本机 Agent」重新检测，本机管理员还可以保存自定义 CLI。识别到程序只代表找到了可执行文件。
+2. 从「对话」选择工作区、Agent 和所需技能。标准流程可以从「生信工坊」挂到当前对话。未开启自动执行时，助手会逐步请求确认。
+3. 在「智能体编排」创建协同组，配置主控和其他成员。工具调用、模型额度和输出速度取决于所选 CLI 与服务。
+4. 工作区文件可用于报告生成、参考图复现和文献整理。远程计算需要另外配置 SSH 主机，部分操作依赖 OpenSSH、R 或外部分析环境。
+
+## 数据和权限
+
+只在可信设备的回环地址运行。服务使用本机系统账号，工作台的多账号登录不提供操作系统级隔离。Agent CLI 可能使用云端模型并发送提示词、文件内容或工具结果。处理受限数据前请核对各服务的数据策略。
+
+默认数据目录为 `server/data`，包含账号、项目和凭据。升级时先备份，切勿提交。可用 `YCFS_DATA_DIR` 指定独立目录。脚本执行和主机管理等受限操作需显式开启 `YCFS_ENABLE_LOCAL_EXECUTION=1`。关闭该开关仍能调用本机 Agent。只注册可信程序。
+
+## 开发与验证
+
+使用 Node.js 22，在仓库根目录的 Python 虚拟环境中运行以下命令。
 
 ```bash
-cd bio-agent-workbench/web
-npm install
-npm run typecheck
-npm run build
+python -m pip install -r server/requirements-dev.txt
+python -m playwright install chromium
+npm --prefix web ci
+npm --prefix web run typecheck
+npm --prefix web run build
+python server/check_api.py
+python server/build_release.py
+python server/verify_release.py --browser
 ```
 
----
+- `server/app` 提供 FastAPI、SQLite、Agent 适配、技能和工具。运行时不加载测试目录。
+- `web/src` 和 `web/dist` 分别保存前端源码和预构建资源。修改界面后需一同更新。
+- `server/check_api.py` 在临时目录运行回归并生成[接口报告](server/API_CHECK.md)。外部调用部分使用模拟响应，真实授权需要单独验证。
+- `server/build_release.py` 生成应用 ZIP、SHA-256 校验文件和接口清单。`server/verify_release.py` 解压后启动独立服务，校验接口与静态资源。
+- `desktop` 是单独构建的 Windows 桌面壳。`docs` 用于 GitHub Pages。应用 ZIP 通过 Python 启动。
 
-## 目录结构
-
-```text
-bio-agent-workbench/
-├── server/          # FastAPI 后端、SQLite（按账号隔离）、MCP 工具、SOP 流水线与 250 项测试
-├── web/             # React + TypeScript + Vite 前端、28 套模板预览与 BioPet 透明动图
-└── docs/            # GitHub Pages 静态宣传官网
-```
-
----
-
-## 环境变量说明（可选）
-
-| 变量名 | 说明 |
-| --- | --- |
-| `YCFS_ENABLE_LOCAL_EXECUTION` | 设为 `1` 开启本机脚本执行与工作区工具；公开只读部署时设为 `0` |
-| `PUBMED_API_KEY` | 可选，配置后提升 NCBI E-utilities 检索速率 |
-| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | 可选，用于公网部署的 GitHub OAuth 登录 |
-
----
-
-## 验证
-
-```bash
-cd server
-python -m pytest tests -q   # 250 passed, 0 failed
-```
+第三方技能和资源保留各自的许可条件，详见[技能目录说明](server/app/data/README.md)。

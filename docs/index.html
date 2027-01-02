@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Only for you Bio — 引导式生信 AI 工作台</title>
-  <meta name="description" content="引导式、纯本机、可复现的生物信息学 AI 工作台。28 套顶刊模板 + iTOL 进化树 + SOP 流水线 + MCP 53 工具 + 10 套透明动态科研桌宠 BioPet。" />
+  <meta name="description" content="本机部署的生物信息学 AI 工作台。28 套顶刊模板 + iTOL 进化树 + SOP 流水线 + MCP 53 工具 + 10 套透明动态科研桌宠 BioPet。" />
   <style>
     :root {
       --ink: #0f2744;
@@ -263,9 +263,9 @@
         <path id="hero-strand-b" stroke="url(#dnaB)" stroke-width="3.6" stroke-linecap="round"/>
       </svg>
       <h1>Only for you Bio</h1>
-      <p>引导式、纯本机、可复现的生物信息学 AI 工作台。对话先确认数据路径、语言与阈值，拒绝黑盒，直出 <strong>300 dpi PNG + 可编辑 SVG</strong> 与论文 Methods 溯源卡。</p>
+      <p>本机部署的生物信息学 AI 工作台。对话先确认数据路径、语言与阈值，拒绝黑盒，直出 <strong>300 dpi PNG + 可编辑 SVG</strong> 与论文 Methods 溯源卡。</p>
       <div class="hero-cta">
-        <a class="btn btn-primary" href="#quickstart">🚀 一键本地运行</a>
+        <a class="btn btn-primary" href="#quickstart">🚀 本地运行</a>
         <a class="btn btn-glass" href="https://github.com/Darling-02-02/bio-agent-workbench" target="_blank" rel="noreferrer">查看源码 · GitHub</a>
       </div>
       <div class="hero-stats">
@@ -284,7 +284,7 @@
       </div>
       <div class="bento">
         <div class="glass-card"><span class="ico">💬</span><h3>引导式对话 SOP</h3><p>导入模板或参考图后，AI 先与你确认数据路径、R / Python 与核心阈值，再执行并输出可直接写进论文的 Methods 溯源卡。</p></div>
-        <div class="glass-card"><span class="ico">🖥️</span><h3>纯本机 Agent 编排</h3><p>不设第三方自定义 API 中转，直接调用本机已安装的 DeepSeek Harness、Codex、Claude 与 Antigravity，数据不出本机。</p></div>
+        <div class="glass-card"><span class="ico">🖥️</span><h3>本机 Agent 编排</h3><p>不设第三方自定义 API 中转，直接调用本机已安装的 DeepSeek Harness、Codex、Claude 与 Antigravity。数据是否发往云端取决于所选模型和工具。</p></div>
         <div class="glass-card"><span class="ico">📊</span><h3>28 套模板 + iTOL 进化树</h3><p>覆盖差异表达、富集、单细胞、空间转录组、AlphaFold3、多组学桑基与 iTOL 实时编辑，全部导出 300 dpi PNG 与可编辑 SVG。</p></div>
         <div class="glass-card"><span class="ico">🧰</span><h3>MCP 53 工具 &amp; PubMed RAG</h3><p>内置生信数据库（含 Open Targets / ChEMBL）、TBtools / BioCLI 与 PyMOL / 分子分析工具，一键检索 PubMed 文献并沉淀本地 RAG 知识库。</p></div>
         <div class="glass-card"><span class="ico">🌐</span><h3>开源生信集市</h3><p>聚合高星生信开源项目与实时 GitHub Star，支持按登录用户独立收藏、分享与一键载入对话。</p></div>
@@ -310,16 +310,16 @@
 
     <section id="quickstart">
       <div class="sec-head">
-        <h2>30 秒本地启动</h2>
-        <p>下载即用，自动绑定你本机的 GitHub CLI 与 Agent CLI</p>
+        <h2>本地启动</h2>
+        <p>需要 Python 3.11 或更高版本。请先安装并登录所用 Agent。</p>
       </div>
       <div class="code-box">
         <button class="copy-btn" onclick="copyQuickstart()">复制命令</button>
 <pre id="qs-code">git clone https://github.com/Darling-02-02/bio-agent-workbench.git
-cd bio-agent-workbench/server
-pip install -r requirements.txt
-YCFS_ENABLE_LOCAL_EXECUTION=1 uvicorn app.main:app --host 127.0.0.1 --port 8000
-# 浏览器打开 http://127.0.0.1:8000/ → 点击「GitHub 快捷登录」即可使用</pre>
+cd bio-agent-workbench
+python -m pip install -r server/requirements.txt
+python server/run_server.py
+# 浏览器打开 http://127.0.0.1:8000/</pre>
       </div>
     </section>
   </main>

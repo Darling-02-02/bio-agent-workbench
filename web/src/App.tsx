@@ -31,6 +31,8 @@ import {
   type ThemeId,
 } from "./theme";
 import WorkspaceModal from "./components/WorkspaceModal";
+import { groupWorkspaces, workspaceKey } from "./workspaces";
+import { AccountAvatar, PetAvatar, PET_PORTRAIT } from "./components/Avatars";
 import BioPetOverlay, {
   clampBioPetSize,
   readBioPetEnabled,
@@ -64,11 +66,13 @@ export default function App() {
   const [pairThemes, setPairThemes] = useState<{ dayTheme: ThemeId; nightTheme: ThemeId }>(readPairThemes);
   const [dnTick, setDnTick] = useState(0);
   const [themePopOpen, setThemePopOpen] = useState(false);
-  const [wsModalOpen, setWsModalOpen] = useState(false);
+  const [wsMode, setWsMode] = useState<"new" | "switch" | "edit" | null>(null);
   const [customAlpha, setCustomAlpha] = useState<number>(readCustomAlpha);
   const [customBlur, setCustomBlur] = useState<number>(readCustomBlur);
   const [isCustomDefaultBg, setIsCustomDefaultBg] = useState<boolean>(() => readCustomBg() === DEFAULT_CUSTOM_BG);
   const [brandLogo, setBrandLogo] = useState<string>(readBrandLogo);
+  // Account avatars come from /api/auth/me, never from another user's browser storage.
+  const accountLogo = user?.avatar_url || brandLogo || PET_PORTRAIT;
   const [brandName, setBrandName] = useState<string>(readBrandName);
   const [petEnabled, setPetEnabled] = useState<boolean>(readBioPetEnabled);
   const [petSize, setPetSize] = useState<number>(readBioPetSize);
@@ -93,6 +97,7 @@ export default function App() {
       /* ignore */
     }
     setUser(null);
+    setWsMode(null);
     setSessions([]);
     setCurrentSessionId("");
     setAuthMode("login");
@@ -106,12 +111,15 @@ export default function App() {
     const syncBrand = () => {
       setBrandName(readBrandName());
       setBrandLogo(readBrandLogo());
-      applyBrandToDocument();
     };
     syncBrand();
     window.addEventListener("bio-brand-changed", syncBrand);
     return () => window.removeEventListener("bio-brand-changed", syncBrand);
   }, []);
+
+  useEffect(() => {
+    applyBrandToDocument(brandName, accountLogo);
+  }, [brandName, accountLogo]);
 
   function handleBrandLogoUpload(file: File | null) {
     if (!file) return;
@@ -251,15 +259,6 @@ export default function App() {
     }
   }, [notify]);
 
-  const refreshUser = useCallback(async () => {
-    try {
-      const r = await api<{ user: User }>("/api/auth/me");
-      setUser(r.user);
-    } catch {
-      /* ignore */
-    }
-  }, []);
-
   const refreshSessions = useCallback(async () => {
     const r = await api<{ sessions: Session[] }>("/api/sessions");
     setSessions(r.sessions);
@@ -284,18 +283,31 @@ export default function App() {
     setPrompts(st.prompts ?? []);
   }, []);
 
+  const refreshUser = useCallback(async () => {
+    const r = await api<{ user: User }>("/api/auth/me");
+    setUser(r.user);
+    if (r.user.id !== user?.id) {
+      // A settings-page login can change the authenticated account in place.
+      setSessions([]);
+      setCurrentSessionId("");
+      setSettings({});
+      setPrompts([]);
+      setSkillsData({ total: 0, categories: [], skills: [] });
+      setPendingPrompt("");
+      setPendingAttachments([]);
+      setPendingCode(null);
+      setWsMode(null);
+      await Promise.all([refreshSessions(), refreshMeta(), refreshSkills()]);
+    }
+  }, [user?.id, refreshSessions, refreshMeta, refreshSkills]);
+
   const bootstrapAuthed = useCallback(async () => {
     const me = await api<{ user: User }>("/api/auth/me");
     setUser(me.user);
     setAuthRequired(false);
     await refreshMeta();
     await refreshSkills();
-    const ss = await refreshSessions();
-    if (ss.length === 0) {
-      const created = await post<{ session: Session }>("/api/sessions", {});
-      setSessions([created.session]);
-      setCurrentSessionId(created.session.id);
-    }
+    await refreshSessions();
     setStatusText("已连接");
   }, [refreshMeta, refreshSessions, refreshSkills]);
 
@@ -351,12 +363,20 @@ export default function App() {
 
   const currentSession = sessions.find((s) => s.id === currentSessionId) || null;
 
-  async function createSession() {
+  function openCreatedSession(created: Session) {
+    setSessions(prev => [created, ...prev.filter(s => s.id !== created.id)]);
+    setCurrentSessionId(created.id);
+    setView("chat");
+  }
+
+  async function createSession(source?: Session) {
+    if (!source) {
+      setWsMode("new");
+      return;
+    }
     try {
-      const r = await post<{ session: Session }>("/api/sessions", {});
-      setSessions((prev) => [r.session, ...prev]);
-      setCurrentSessionId(r.session.id);
-      setView("chat");
+      const r = await post<{ session: Session }>("/api/sessions", { workspace_session_id: source.id });
+      openCreatedSession(r.session);
     } catch (e: any) {
       notify("新建会话失败：" + (e?.message || String(e)), "bad");
     }
@@ -367,7 +387,10 @@ export default function App() {
       await api(`/api/sessions/${id}`, { method: "DELETE" });
       const rest = sessions.filter((s) => s.id !== id);
       setSessions(rest);
-      if (currentSessionId === id) setCurrentSessionId(rest[0]?.id || "");
+      if (currentSession?.id === id) {
+        const sibling = rest.find(s => workspaceKey(s) === workspaceKey(currentSession));
+        setCurrentSessionId(sibling?.id || rest[0]?.id || "");
+      }
       notify("已删除会话");
     } catch (e: any) {
       notify("删除失败：" + (e?.message || String(e)), "bad");
@@ -397,6 +420,8 @@ export default function App() {
   }
 
   function sendToChat(prompt: string, extraAttachments?: string[]) {
+    void refreshSessions();
+    if (!currentSession) setWsMode("new");
     setPendingPrompt(prompt);
     setPendingAttachments(extraAttachments && extraAttachments.length ? extraAttachments : []);
     setView("chat");
@@ -424,7 +449,7 @@ export default function App() {
       refreshSkills,
       refreshMeta,
       sendToChat,
-      openWorkspacePicker: () => setWsModalOpen(true),
+      openWorkspacePicker: () => setWsMode(currentSession ? "edit" : "new"),
       sendToCoder: (code, language) => { setPendingCode({code, language}); setView("coder"); },
       navigate: setView,
       pendingCode,
@@ -440,12 +465,8 @@ export default function App() {
     [user, currentSession, sessions, models, computes, skillsData, settings, prompts, notify, refreshSessions, refreshUser, refreshSkills, refreshMeta, pendingPrompt, pendingAttachments, pendingCode]
   );
 
-  const wsLabel = useMemo(() => {
-    const raw = currentSession?.work_dir || "";
-    if (!raw) return "默认工作区";
-    const parts = raw.replace(/[\\/]+$/, "").split(/[\\/]/);
-    return parts[parts.length - 1] || raw;
-  }, [currentSession?.work_dir]);
+  const workspaces = useMemo(() => groupWorkspaces(sessions), [sessions]);
+  const wsLabel = currentSession ? workspaces.find(g => g.key === workspaceKey(currentSession))?.name : "选择工作区";
 
   const dnInfo = DAY_NIGHT_MODES.find((m) => m.id === dnMode) || DAY_NIGHT_MODES[0];
 
@@ -455,9 +476,9 @@ export default function App() {
     return (
       <div className="center-screen">
         <div className="boot-card">
-          {brandLogo ? <img className="logo big brand-logo-img" src={brandLogo} alt={brandName} /> : <div className="logo big">◈</div>}
+          {brandLogo ? <img className="logo big brand-logo-img" src={brandLogo} alt={brandName} /> : <PetAvatar className="big brand-logo-img" />}
           <h2>{brandName}</h2>
-          <p>正在连接 FastAPI 后端 / Agent CLI / PubMed…</p>
+          <p>连接中…</p>
         </div>
       </div>
     );
@@ -484,16 +505,7 @@ export default function App() {
             {brandLogo ? (
               <img className="logo big brand-logo-img" src={brandLogo} alt={brandName} />
             ) : (
-              <div style={{ color: "var(--accent, #2563eb)", lineHeight: 0 }} aria-hidden="true">
-                <svg viewBox="0 0 48 48" width="42" height="42" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M14 6c0 9 20 9 20 18s-20 9-20 18" />
-                  <path d="M34 6c0 9-20 9-20 18s20 9 20 18" />
-                  <line x1="17" y1="12" x2="31" y2="12" />
-                  <line x1="19" y1="18" x2="29" y2="18" />
-                  <line x1="19" y1="30" x2="29" y2="30" />
-                  <line x1="17" y1="36" x2="31" y2="36" />
-                </svg>
-              </div>
+              <PetAvatar className="big brand-logo-img" />
             )}
             <h2 style={{ margin: 0, fontSize: 22 }}>{brandName}</h2>
           </div>
@@ -565,15 +577,15 @@ export default function App() {
           }}
           title="点击设置品牌 Logo 与名称"
         >
-          {brandLogo || user?.avatar_url ? (
+          {brandLogo ? (
             <img
               className="brand-logo-img"
-              src={brandLogo || user?.avatar_url}
+              src={brandLogo}
               alt={brandName}
               referrerPolicy="no-referrer"
             />
           ) : (
-            <span className="logo">◈</span>
+            <PetAvatar className="brand-logo-img" />
           )}
           <div className="brand-label">
             <b>{user?.github_login ? `${user.github_login} · 科研工作台` : brandName}</b>
@@ -582,8 +594,8 @@ export default function App() {
         <div className="top-right top-actions">
           <button
             className={"balance-pill ws-pill" + (currentSession?.work_dir ? " active" : "")}
-            onClick={() => setWsModalOpen(true)}
-            title={"点击指定工作区目录\n当前：" + (currentSession?.effective_work_dir || "默认工作区")}
+            onClick={() => setWsMode(currentSession ? "switch" : "new")}
+            title={"切换工作区\n" + (currentSession?.effective_work_dir || "选择工作区")}
           >
             📁 {wsLabel}
           </button>
@@ -787,14 +799,7 @@ export default function App() {
               onClick={() => setUserMenuOpen((v) => !v)}
               title={(user?.github_login ? "@" + user.github_login + " · " : "") + "点击切换账号或设置"}
             >
-              {user?.avatar_url && (
-                <img
-                  className="user-avatar"
-                  src={user.avatar_url}
-                  alt={user.github_login || user.name || "avatar"}
-                  referrerPolicy="no-referrer"
-                />
-              )}
+              <AccountAvatar user={user} className="user-avatar" />
               <span className="user-pill-name">{user?.name || "账号"}</span>
             </button>
             {userMenuOpen && (
@@ -828,22 +833,24 @@ export default function App() {
       <div className={"shell-body" + (collapsed ? " rail-collapsed" : "")}>
         <nav className="navigation-rail" aria-label="工作台导航">
           <button className="rail-toggle btn sm" onClick={() => setCollapsed(v => !v)} aria-label={collapsed ? "展开导航" : "收起导航"}>{collapsed ? "☰" : "☰ 收起导航"}</button>
-          {[{label:"核心工作台",ids:["chat","coder"]},{label:"能力与工具",ids:["skills","mcp","literature"]},{label:"算力与资产",ids:["envs","files","tasks"]},{label:"系统",ids:["settings"]}].map(group => <div className="nav-group" key={group.label}><div className="nav-group-label">{group.label}</div>{group.ids.map(id => {const n=PLUGINS.find(p => p.id===id); if (!n) return null; return <button key={n.id} aria-current={view===n.id?"page":undefined} className={"nav-tab"+(view===n.id?" active":"")} onClick={()=>setView(n.id)} title={n.label+" · "+n.description}><span className="ico">{n.icon}</span><span className="nav-label">{n.label}</span></button>;})}</div>)}
+          {[{label:"核心工作台",ids:["chat","teams","coder"]},{label:"能力与工具",ids:["skills","mcp","literature","frontier"]},{label:"算力与资产",ids:["envs","files","tasks"]},{label:"系统",ids:["settings"]}].map(group => <div className="nav-group" key={group.label}><div className="nav-group-label">{group.label}</div>{group.ids.map(id => {const n=PLUGINS.find(p => p.id===id); if (!n) return null; return <button key={n.id} aria-current={view===n.id?"page":undefined} className={"nav-tab"+(view===n.id?" active":"")} onClick={()=>setView(n.id)} title={n.label+" · "+n.description}><span className="ico">{n.icon}</span><span className="nav-label">{n.label}</span></button>;})}</div>)}
         </nav>
-        <main className={"main view-" + view}>{active.render(ctx)}</main>
+        <main key={user?.id ?? "anonymous"} className={"main view-" + view}>{active.render(ctx)}</main>
       </div>
 
       <footer className="statusbar">
         <span className={"dot " + (statusText === "已连接" ? "ok" : "bad")} /> {statusText}
       </footer>
 
-      <WorkspaceModal
-        open={wsModalOpen}
+      {wsMode && <WorkspaceModal
+        mode={wsMode}
+        workspaces={workspaces}
         session={currentSession}
-        onClose={() => setWsModalOpen(false)}
-        onUpdated={(updated) => setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)))}
+        onClose={() => setWsMode(null)}
+        onSelect={(s) => { setCurrentSessionId(s.id); setView("chat"); }}
+        onUpdated={wsMode === "edit" ? (updated) => setSessions(prev => prev.map(s => s.id === updated.id ? updated : s)) : openCreatedSession}
         notify={notify}
-      />
+      />}
 
       <BioPetOverlay
         onNavigate={setView}

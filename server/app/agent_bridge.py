@@ -17,6 +17,10 @@ TASKS = {}
 TARGETS = [f'{host}:{agent}' for host in ('orca', 'local') for agent in ('codex', 'claude', 'dsh')]
 
 
+def available_targets():
+    return list(dict.fromkeys([*TARGETS, *("local:" + a["id"] for a in agents.detected_agents())]))
+
+
 def token_file():
     return config.DATA_DIR / 'bridge-token.txt'
 
@@ -51,10 +55,10 @@ def rotate_bridge_token():
 
 
 def require_loopback(request):
-    if not request.client or request.client.host not in {'127.0.0.1', '::1', 'localhost', 'testclient'}:
+    if not request.client or request.client.host not in {'127.0.0.1', '::1', 'localhost'}:
         raise HTTPException(403, 'Bridge requires a loopback client')
     # Reject browser cross-origin requests and DNS rebinding even with cookies.
-    hosts = {'127.0.0.1', '::1', 'localhost', 'testserver'}
+    hosts = {'127.0.0.1', '::1', 'localhost'}
     origin = request.headers.get('origin')
     if request.url.hostname not in hosts or (origin and urlsplit(origin).hostname not in hosts):
         raise HTTPException(403, 'Bridge requires a loopback origin and host')
@@ -85,7 +89,7 @@ def require_execution(request):
     require_loopback(request)
     if os.environ.get('YCFS_ENABLE_LOCAL_EXECUTION') != '1':
         raise HTTPException(403, 'Local execution is disabled')
-    if not has_bridge_token(request) and request.client.host != 'testclient':
+    if not has_bridge_token(request):
         from .main import _require_local_execution
         _require_local_execution(request)
 
@@ -143,17 +147,22 @@ def parse_bridge_directives(text):
     return out[:6]
 
 
-async def spawn_external_session(user_id, target, task, title='', work_dir='', session_id='', callback_to_session=False, wait=False, mode='', bridge_url=None):
+async def spawn_external_session(user_id, target, task, title='', work_dir='', session_id='', callback_to_session=False, wait=False, mode='', bridge_url=None, trusted_bridge=False):
     from . import main
     if os.environ.get('YCFS_ENABLE_LOCAL_EXECUTION') != '1':
         raise HTTPException(403, 'Local execution is disabled')
     target = 'orca:codex' if target == 'orca' else target
-    if target not in TARGETS or not isinstance(task, str) or not task.strip():
+    if target not in available_targets() or not isinstance(task, str) or not task.strip():
         raise HTTPException(400, 'A supported target and nonempty task are required')
     conn = db.connect()
     try:
         if session_id:
             main._get_session(conn, session_id, user_id)
+        owner = conn.execute("SELECT is_admin FROM users WHERE id=?", (user_id,)).fetchone()
+        can_delegate = trusted_bridge or bool(owner and owner["is_admin"])
+        if target.startswith("orca:") and not can_delegate:
+            raise HTTPException(403, "仅本机管理员可转交桥接凭据")
+        managed = target not in TARGETS or not can_delegate
         directory = main._validate_custom_work_dir(work_dir) if work_dir else str(main._workspace(session_id, conn=conn) if session_id else config.WORKSPACES_DIR / ('external-' + secrets.token_hex(8)))
         link = new_link(conn, user_id, 'outbound', target, session_id=session_id, title=title or task[:60], work_dir=directory, prompt_preview=task[:1000], status='running')
         if target.startswith('local:') or mode == 'cli' or not orca_path():
@@ -164,7 +173,7 @@ async def spawn_external_session(user_id, target, task, title='', work_dir='', s
     context = (f'\n\n[Workbench Callback Context]\nBridge URL: {url}/api/bridge\nparent_session_id: {session_id}\n'
                f'X-Bridge-Token is stored in {token_file()}; read it locally or use BIO_BRIDGE_TOKEN. BIO_BRIDGE_URL provides the base URL.\n'
                f'Report completion using POST {url}/api/bridge/links/{link["id"]}/callback with JSON {{"summary":"your summary","status":"done"}}. Never print the token.\n')
-    prompt = task + context
+    prompt = task if managed else task + context
     env = {'BIO_BRIDGE_TOKEN': get_bridge_token(), 'BIO_BRIDGE_URL': url, 'BIO_BRIDGE_PARENT_SESSION_ID': session_id}
 
     async def run():
@@ -188,7 +197,7 @@ async def spawn_external_session(user_id, target, task, title='', work_dir='', s
                 handle = launch.get('outcome', {}).get('handle') or result.get('sessionId') or result.get('agentTerminalHandle') or ''
                 update_link(link['id'], peer_ref=str(handle), output_preview='External session launched; awaiting callback', status='running')
                 return
-            async for event in agents.stream_agent(target.split(':')[1], prompt, Path(directory), extra_env=env):
+            async for event in agents.stream_agent(target.split(':')[1], prompt, Path(directory), extra_env={} if managed else env):
                 if event['type'] == 'content':
                     output = (output + str(event['data']).replace(env['BIO_BRIDGE_TOKEN'], '[redacted]'))[-50000:]
                     update_link(link['id'], output_preview=output[-4000:])
@@ -263,11 +272,16 @@ def install_routes(app):
 
     @router.get('/info')
     def info(request: Request, user=Depends(actor), conn=Depends(main.get_conn)):
-        url = base_url(request); token = get_bridge_token(); cli = orca_path()
-        return dict(ok=True, base_url=url, token=token, token_file=str(token_file()), local_exec_enabled=os.environ.get('YCFS_ENABLE_LOCAL_EXECUTION') == '1', orca_cli_available=bool(cli), orca_cli_path=cli or '', available_targets=TARGETS, snippets=build_bridge_snippets(url, token), links_count=conn.execute('SELECT count(*) FROM bridge_links WHERE user_id=?', (user['id'],)).fetchone()[0])
+        allowed = bool(user["is_admin"]) or has_bridge_token(request)
+        url = base_url(request)
+        token = get_bridge_token() if allowed else ""
+        cli = orca_path()
+        return dict(ok=True, base_url=url, token=token, token_file=str(token_file()) if allowed else "", local_exec_enabled=os.environ.get('YCFS_ENABLE_LOCAL_EXECUTION') == '1', orca_cli_available=bool(cli), orca_cli_path=cli or '', available_targets=[t for t in available_targets() if allowed or t.startswith("local:")], snippets=build_bridge_snippets(url, token) if allowed else {}, links_count=conn.execute('SELECT count(*) FROM bridge_links WHERE user_id=?', (user['id'],)).fetchone()[0])
 
     @router.post('/token/rotate')
-    def rotate(user=Depends(actor)):
+    def rotate(request: Request, user=Depends(actor)):
+        if not user["is_admin"] and not has_bridge_token(request):
+            raise HTTPException(403, "仅本机管理员可轮换桥接凭据")
         return {'ok': True, 'token': rotate_bridge_token()}
 
     @router.get('/sessions')
@@ -282,7 +296,7 @@ def install_routes(app):
 
     async def send(request, sid, payload, user, conn):
         require_execution(request)
-        result = await main.chat_send({**payload, 'session_id': sid, 'message': payload.get('prompt', ''), 'agent_auto': payload.get('auto', False)}, user, conn)
+        result = await main.chat_send({**payload, 'session_id': sid, 'message': payload.get('prompt', ''), 'agent_auto': payload.get('auto', False), 'allow_intro': False}, user, conn)
         conn.execute("UPDATE bridge_links SET status='running',updated_at=? WHERE session_id=? AND direction='inbound'", (db.now(), sid)); conn.commit()
         async def monitor():
             await main.RUN_TASKS[result['run_id']]
@@ -332,7 +346,7 @@ def install_routes(app):
     @router.post('/outbound/spawn')
     async def spawn(request: Request, payload: dict = Body(...), user=Depends(actor), conn=Depends(main.get_conn)):
         require_execution(request)
-        link = await spawn_external_session(user['id'], target=payload.get('target', ''), task=payload.get('task', ''), title=payload.get('title', ''), work_dir=payload.get('work_dir', ''), session_id=payload.get('session_id', ''), callback_to_session=bool(payload.get('callback_to_session')), wait=bool(payload.get('wait')), mode=payload.get('mode', ''), bridge_url=base_url(request))
+        link = await spawn_external_session(user['id'], target=payload.get('target', ''), task=payload.get('task', ''), title=payload.get('title', ''), work_dir=payload.get('work_dir', ''), session_id=payload.get('session_id', ''), callback_to_session=bool(payload.get('callback_to_session')), wait=bool(payload.get('wait')), mode=payload.get('mode', ''), bridge_url=base_url(request), trusted_bridge=has_bridge_token(request))
         return {'ok': True, 'link': link}
 
     @router.post('/links/{link_id}/callback')

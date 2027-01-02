@@ -38,6 +38,27 @@ class BridgeTests(BackendCase):
         await self.client.post("/api/auth/login", json={"email":"isolated@example.test","password":"test-password-123"})
         self.assertEqual((await self.client.get('/api/bridge/info')).status_code,200)
 
+    async def test_personal_session_cannot_read_or_rotate_host_token(self):
+        self.client.headers.pop('X-Bridge-Token')
+        await self.client.post('/api/auth/login', json={'email':'isolated@example.test','password':'test-password-123'})
+        info = await self.client.get('/api/bridge/info')
+        self.assertEqual(info.status_code, 200)
+        self.assertNotIn(self.token, info.text)
+        self.assertEqual(info.json()['snippets'], {})
+        denied = await self.client.post('/api/bridge/outbound/spawn', json={'target':'orca:codex','task':'Review'})
+        self.assertEqual(denied.status_code, 403)
+        self.assertEqual((await self.client.get('/api/bridge/links')).json()['links'], [])
+        seen = []
+        async def stream(agent, prompt, cwd, extra_env=None):
+            seen.append((prompt, extra_env))
+            yield {'type':'done','data':{'exit_code':0}}
+        with patch.object(agents,'stream_agent',side_effect=stream):
+            result = await self.client.post('/api/bridge/outbound/spawn', json={'target':'local:dsh','task':'Review','wait':True})
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(seen, [('Review', {})])
+        self.assertEqual((await self.client.post('/api/bridge/token/rotate')).status_code, 403)
+        self.assertEqual(bridge.get_bridge_token(), self.token)
+
     async def test_inbound_and_wait(self):
         async def stream(*args):
             yield {'type':'content','data':'Bridge reply'}
@@ -79,7 +100,7 @@ class BridgeTests(BackendCase):
         self.assertEqual(link['direction'],'outbound'); self.assertEqual(link['status'],'done')
         self.assertIn('External complete',link['output_preview'])
         self.assertNotIn(self.token,link['prompt_preview']); self.assertNotIn(self.token,seen[0][0])
-        self.assertEqual(seen[0][1]['BIO_BRIDGE_TOKEN'],self.token)
+        self.assertEqual(seen[0][1]['BIO_BRIDGE_TOKEN'], self.token)
         detail=(await self.client.get('/api/bridge/sessions/'+self.sid)).json()
         self.assertIn('External complete',detail['messages'][-1]['content'])
 

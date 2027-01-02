@@ -10,6 +10,7 @@ read-only (see ``_bootstrap_dsh_home``).
 """
 
 import asyncio
+import codecs
 import json
 import os
 import re
@@ -20,7 +21,8 @@ import time
 from pathlib import Path
 from typing import AsyncIterator
 
-from . import config
+from . import config, agent_registry
+from .agent_events import EventDecoder
 
 
 # Which prompt transport each CLI understands:
@@ -31,28 +33,28 @@ AGENT_DEFS = {
     "dsh": {
         "label": "DeepSeek Harness",
         "bins": ["dsh"],
-        "args": ["headless", "--approval-policy", "never"],
+        "args": ["headless", "--json", "--approval-policy", "never"],
         "stdin": "dash",
         "hint": "dsh headless（隔离 DSH_HOME，只读复用本机模型配置）",
     },
     "codex": {
         "label": "Codex",
         "bins": ["codex"],
-        "args": ["exec", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox"],
+        "args": ["exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write"],
         "stdin": "dash",
         "hint": "codex exec（stdin 传提示词）",
     },
     "claude": {
         "label": "Claude",
         "bins": ["claude"],
-        "args": ["-p", "--permission-mode", "bypassPermissions"],
+        "args": ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"],
         "stdin": "pipe",
         "hint": "claude -p（stdin 传提示词）",
     },
     "qoder": {
         "label": "Qoder",
         "bins": ["qoder", "qodercli"],
-        "args": ["-p", "--permission-mode", "bypass_permissions"],
+        "args": ["-p"],
         "stdin": None,
         "hint": "qoder -p（非交互）",
     },
@@ -62,6 +64,22 @@ AGENT_DEFS = {
         "args": ["run"],
         "stdin": None,
         "hint": "opencode run",
+    },
+    "pi": {
+        "label": "Pi", "bins": ["pi"], "args": ["--print", "--no-session"],
+        "stdin": "pipe", "hint": "Pi Coding Agent",
+    },
+    "antigravity": {
+        "label": "Antigravity", "bins": ["agy"], "args": ["--print"],
+        "stdin": None, "hint": "Antigravity CLI",
+    },
+    "openclaw": {
+        "label": "OpenClaw", "bins": ["openclaw"], "args": ["agent", "--local"],
+        "stdin": None, "hint": "OpenClaw 本机模式",
+    },
+    "muse": {
+        "label": "Muse", "bins": ["muse"], "args": ["exec"],
+        "stdin": None, "hint": "Muse CLI",
     },
     "gemini": {
         "label": "Gemini CLI",
@@ -80,7 +98,7 @@ AGENT_DEFS = {
     "copilot": {
         "label": "GitHub Copilot CLI",
         "bins": ["copilot"],
-        "args": ["-p", "--allow-all-tools"],
+        "args": ["-p"],
         "stdin": None,
         "hint": "copilot -p（非交互）",
     },
@@ -94,7 +112,7 @@ AGENT_DEFS = {
     "aider": {
         "label": "Aider",
         "bins": ["aider"],
-        "args": ["--yes", "--no-auto-commits", "--message"],
+        "args": ["--no-auto-commits", "--message"],
         "stdin": None,
         "hint": "aider --message",
     },
@@ -143,6 +161,9 @@ def _extra_bin_dirs() -> list[Path]:
     if os.name == "nt":
         raw = [
             env.get("APPDATA", "") and Path(env["APPDATA"]) / "npm",
+            env.get("LOCALAPPDATA", "") and Path(env["LOCALAPPDATA"]) / "agy" / "bin",
+            env.get("LOCALAPPDATA", "") and Path(env["LOCALAPPDATA"]) / "Programs" / "muse",
+            env.get("LOCALAPPDATA", "") and Path(env["LOCALAPPDATA"]) / "Programs" / "Ollama",
             env.get("LOCALAPPDATA", "") and Path(env["LOCALAPPDATA"]) / "Programs",
             env.get("LOCALAPPDATA", "") and Path(env["LOCALAPPDATA"]) / "Microsoft" / "WinGet" / "Links",
             env.get("LOCALAPPDATA", "") and Path(env["LOCALAPPDATA"]) / "pnpm",
@@ -186,7 +207,7 @@ def _search_path() -> str:
     parts: list[str] = []
     seen: set[str] = set()
     for item in os.environ.get("PATH", "").split(os.pathsep):
-        if item and os.path.normcase(item) not in seen:
+        if os.path.isabs(item) and os.path.normcase(item) not in seen:
             seen.add(os.path.normcase(item))
             parts.append(item)
     for d in _extra_bin_dirs():
@@ -213,31 +234,50 @@ def _find_binary(bins: list[str]) -> str | None:
     return None
 
 
+def definitions():
+    return {**AGENT_DEFS, **agent_registry.definitions(AGENT_DEFS, _find_binary)}
+
+
 def agent_ids() -> list[str]:
-    return list(AGENT_DEFS.keys())
+    return list(definitions())
 
 
-def _resolve(agent_id: str) -> dict | None:
-    spec = AGENT_DEFS.get(agent_id)
+def refresh_discovery():
+    global _search_path_cache
+    _search_path_cache = None
+
+
+def _resolve(agent_id: str, registry=None) -> dict | None:
+    spec = (registry if registry is not None else definitions()).get(agent_id)
     if not spec:
         return None
     exe = _find_binary(spec["bins"])
-    return {**spec, "id": agent_id, "path": exe, "available": bool(exe)}
+    if agent_id == "muse" and exe and exe.lower().endswith(".cmd"):
+        # The Muse launcher delegates to a versioned native executable.
+        folder = Path(exe).parent
+        try:
+            version = (folder / ".muse-version").read_text("utf-8").strip()
+            if re.fullmatch(r"[a-zA-Z0-9_.-]{1,64}", version):
+                binary = folder / f"muse-bin-{version}.exe"
+                if binary.is_file():
+                    exe = str(binary)
+        except OSError:
+            pass
+    prefix = agent_registry.native_command(exe) if exe else []
+    if exe and not prefix and spec["stdin"] and not spec.get("custom") and exe.lower().endswith((".cmd", ".bat")):
+        # Fixed built-in arguments only. All prompt text travels over stdin.
+        prefix = ["cmd.exe", "/d", "/c", exe]
+    return {**spec, "id": agent_id, "path": exe or "", "prefix": prefix, "available": bool(prefix)}
 
 
 def list_agents() -> list[dict]:
-    """Scan the host and return every known agent with its availability."""
-    out = []
-    for aid in AGENT_DEFS:
-        r = _resolve(aid)
-        out.append({
-            "id": aid,
-            "label": r["label"],
-            "available": r["available"],
-            "hint": r["hint"],
-            "path": r["path"] or "",
-        })
-    return out
+    registry = definitions()
+    items = []
+    for aid in registry:
+        r = _resolve(aid, registry)
+        items.append({k: r[k] for k in ("id", "label", "available", "hint", "path")} |
+                     {"custom": bool(r.get("custom"))})
+    return items
 
 
 def detected_agents() -> list[dict]:
@@ -363,6 +403,8 @@ def _prepare_dsh_home() -> Path:
 
 def _env_for(agent_id: str) -> dict:
     env = os.environ.copy()
+    for key in ("BIO_BRIDGE_TOKEN", "GITHUB_CLIENT_SECRET", "GH_TOKEN", "GITHUB_TOKEN", "PUBMED_API_KEY"):
+        env.pop(key, None)
     if agent_id == "dsh":
         home = _prepare_dsh_home()
         env["DSH_HOME"] = str(home)
@@ -371,31 +413,22 @@ def _env_for(agent_id: str) -> dict:
     return env
 
 
-def _flatten_prompt(text: str) -> str:
-    """cmd.exe truncates argv at newlines; keep one line for .cmd wrappers."""
-    return re.sub(r"\s*\r?\n\s*", " ", text).strip()
-
-
-def _command(agent_id: str, prompt: str) -> list[str] | None:
-    r = _resolve(agent_id)
+def _command(agent_id: str, prompt: str, spec=None) -> list[str] | None:
+    r = spec if spec is not None else _resolve(agent_id)
     if not r or not r["available"]:
         return None
-    exe = r["path"]
     args = list(r["args"])
     if agent_id == "claude":
         args += ["--mcp-config", str(_ensure_claude_mcp_config())]
+    if agent_id == "openclaw":
+        from uuid import uuid4
+        args += ["--session-id", str(uuid4()), "--message"]
     mode = r.get("stdin")
     if mode == "dash":
         args.append("-")
-    elif mode == "pipe":
-        pass
-    else:
+    elif mode is None:
         args.append(prompt)
-    if os.name == "nt" and exe.lower().endswith((".cmd", ".bat")):
-        if mode is None:
-            args[-1] = _flatten_prompt(prompt)
-        return ["cmd.exe", "/c", exe, *args]
-    return [exe, *args]
+    return [*r["prefix"], *args]
 
 
 async def _drain(stream) -> str:
@@ -432,23 +465,28 @@ async def _kill_tree(proc) -> None:
 
 
 async def stream_agent(agent_id: str, prompt: str, cwd: Path, timeout: int = 300, extra_env: dict | None = None) -> AsyncIterator[dict]:
-    cmd = _command(agent_id, prompt)
+    spec = _resolve(agent_id) or {}
+    cmd = _command(agent_id, prompt, spec)
     if not cmd:
         yield {"type": "error", "data": f"Agent 不可用: {agent_id}"}
         return
-    spec = AGENT_DEFS.get(agent_id, {})
     use_stdin = spec.get("stdin") in ("dash", "pipe")
     cwd.mkdir(parents=True, exist_ok=True)
     new_session = os.name != "nt"
-    proc = await asyncio.create_subprocess_exec(
-        *cmd,
-        cwd=str(cwd),
-        env={**_env_for(agent_id), **(extra_env or {})},
-        stdin=asyncio.subprocess.PIPE if use_stdin else None,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-        start_new_session=new_session,
-    )
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            cwd=str(cwd),
+            env={**_env_for(agent_id), **(extra_env or {})},
+            stdin=asyncio.subprocess.PIPE if use_stdin else asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            start_new_session=new_session,
+        )
+    except (OSError, ValueError) as exc:
+        yield {"type": "error", "data": f"{agent_id} 启动失败，请检查程序路径和启动参数（{type(exc).__name__}）"}
+        yield {"type": "done", "data": {"exit_code": None}}
+        return
     if use_stdin and proc.stdin is not None:
         try:
             proc.stdin.write(prompt.encode("utf-8"))
@@ -464,17 +502,35 @@ async def stream_agent(agent_id: str, prompt: str, cwd: Path, timeout: int = 300
     started = time.perf_counter()
     error = None
     err_text = ""
+    structured = agent_id in ('dsh', 'codex', 'claude')
+    decoder = EventDecoder(agent_id)
+    utf8 = codecs.getincrementaldecoder('utf-8')(errors='replace')
+    pending = ''
     try:
         try:
             async with asyncio.timeout(timeout):
                 while True:
-                    line = await proc.stdout.readline()
-                    if not line:
+                    chunk = await proc.stdout.read(4096)
+                    if not chunk:
                         break
-                    text = line.decode("utf-8", errors="replace")
-                    if text.strip() == "Error: stdin is not a terminal":
-                        continue
-                    yield {"type": "content", "data": text}
+                    text = utf8.decode(chunk)
+                    if structured:
+                        pending += text
+                        while '\n' in pending:
+                            line, pending = pending.split('\n', 1)
+                            for event in decoder.decode(line):
+                                yield event
+                        if len(pending) > 8 * 1024 * 1024:
+                            raise ValueError('Agent event exceeds 8 MiB')
+                    elif text:
+                        yield {"type": "content", "data": text}
+                tail = utf8.decode(b'', final=True)
+                if structured:
+                    if pending or tail:
+                        for event in decoder.decode(pending + tail):
+                            yield event
+                elif tail:
+                    yield {'type': 'content', 'data': tail}
                 code = await proc.wait()
         except TimeoutError:
             error = f"Agent 超时（{timeout}s）"
@@ -484,7 +540,10 @@ async def stream_agent(agent_id: str, prompt: str, cwd: Path, timeout: int = 300
             except TimeoutError:
                 code = None
             yield {"type": "error", "data": error}
-        except asyncio.CancelledError:
+        except (asyncio.CancelledError, GeneratorExit):
+            await _kill_tree(proc)
+            raise
+        except Exception:
             await _kill_tree(proc)
             raise
     finally:
@@ -495,9 +554,10 @@ async def stream_agent(agent_id: str, prompt: str, cwd: Path, timeout: int = 300
             err_text = ""
     if error is None and code != 0:
         tail = [ln.strip() for ln in err_text.splitlines() if ln.strip()]
-        if tail:
-            error = tail[-1][-600:]
-            yield {"type": "error", "data": error}
+        error = f'Agent 退出失败（exit={code}），请检查本机运行记录。' if structured else (tail[-1][-600:] if tail else f'Agent 退出失败（exit={code}）')
+        if agent_id == 'qoder' and any(s in err_text.lower() for s in ('auth', 'login', 'sign in')):
+            error = "Qoder 鉴权失败，请在本机运行 qoder login 后重试。"
+        yield {"type": "error", "data": error}
     yield {"type": "done", "data": {"exit_code": code, "duration_ms": int((time.perf_counter() - started) * 1000)}}
 
 
@@ -519,7 +579,7 @@ async def run_agent(agent_id: str, prompt: str, cwd: Path, timeout: int = 300) -
             error = tail[-1][-400:]
     return {
         "agent": agent_id,
-        "label": AGENT_DEFS.get(agent_id, {}).get("label", agent_id),
+        "label": definitions().get(agent_id, {}).get("label", agent_id),
         "ok": error is None and exit_code == 0,
         "exit_code": exit_code,
         "error": error,

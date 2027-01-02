@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, patch, post, put } from "../api";
+import { AccountAvatar } from "./Avatars";
+import LocalAgents from "./LocalAgents";
 import type { ModelInfo, PromptItem, ToastItem, User } from "../types";
 type SystemInfo = {
   os: string;
@@ -334,6 +336,7 @@ export default function SettingsView({ user, models, settings, prompts = [], onR
         <button className="btn" onClick={onOpenBridge}>打开双向 Agent 桥接 ↗</button>
       </div>
 
+      <LocalAgents key={user?.id} onRefreshMeta={onRefreshMeta} notify={notify} />
       <div className="card">
         <h3>集成绑定</h3>
         {([
@@ -357,14 +360,7 @@ export default function SettingsView({ user, models, settings, prompts = [], onR
           <div className="kv"><span>邮箱</span><b>{user?.email || "—"}</b></div>
           {(user?.github_login || user?.avatar_url) && (
             <div className="gh-identity">
-              {user?.avatar_url && (
-                <img
-                  className="user-avatar lg"
-                  src={user.avatar_url}
-                  alt={user.github_login || "GitHub"}
-                  referrerPolicy="no-referrer"
-                />
-              )}
+              <AccountAvatar user={user} className="user-avatar lg" />
               {user?.github_login && <span className="gh-login-chip">@{user.github_login}</span>}
               {user?.auth_provider && <span className="chip">{user.auth_provider}</span>}
             </div>

@@ -387,7 +387,7 @@ async def distill_session_skill(
         chunks: list[str] = []
         if chosen_model.startswith("api:"):
             raise ValueError(llm.LOCAL_AGENT_ONLY_MESSAGE)
-        agent_id = chosen_model if chosen_model in agents.agent_ids() else "dsh"
+        agent_id = chosen_model or "dsh"
         ev_stream = agents.stream_agent(agent_id, sys_prompt + "\n\n" + user_prompt, ws)
 
         async def _collect():

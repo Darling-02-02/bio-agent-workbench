@@ -47,7 +47,11 @@ class GithubSopAPI(BackendCase):
 
     async def test_oauth_callback_state_and_replay(self):
         gh.save_config({'client_id':'id','client_secret':'secret'})
-        start=await self.client.get('/api/auth/github/start');state=parse_qs(urlsplit(start.headers['location']).query)['state'][0]
+        start = await self.client.get('/api/auth/github/start')
+        self.assertEqual(start.status_code, 307)
+        dest = urlsplit(start.headers['location'])
+        self.assertEqual((dest.scheme, dest.netloc, dest.path), ('https', 'github.com', '/login/oauth/authorize'))
+        state = parse_qs(dest.query)['state'][0]
         self.assertEqual((await self.client.get('/api/auth/github/callback',params={'state':'bad','code':'x'})).status_code,400)
         original_get=httpx.AsyncClient.get
         async def provider_get(client,url,*a,**kw):
@@ -59,6 +63,7 @@ class GithubSopAPI(BackendCase):
         with patch.object(httpx.AsyncClient,'post',new=AsyncMock(return_value=token)),patch.object(httpx.AsyncClient,'get',new=provider_get):
             result=await self.client.get('/api/auth/github/callback',params={'state':state,'code':'code'})
         self.assertEqual(result.status_code,307,result.text)
+        self.assertEqual(result.headers['location'], '/?github_login=ok')
         user=(await self.client.get('/api/auth/me')).json()['user'];self.assertTrue(user['is_admin']);self.assertEqual(user['github_login'],'scientist')
         self.assertEqual((await self.client.get('/api/auth/github/callback',params={'state':state,'code':'code'})).status_code,400)
         self.assertIsNone(self.conn.execute("SELECT id FROM users WHERE email='demo@local'").fetchone())

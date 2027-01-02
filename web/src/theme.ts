@@ -70,7 +70,6 @@ export function saveBrandLogo(dataUrl: string): boolean {
       if (!isBrandImage(dataUrl)) return false;
       localStorage.setItem(BRAND_LOGO_KEY, dataUrl);
     }
-    applyBrandToDocument(readBrandName(), dataUrl || "");
     return true;
   } catch {
     return false;
@@ -95,7 +94,6 @@ export function saveBrandName(name: string): string {
     } else {
       localStorage.setItem(BRAND_NAME_KEY, clean);
     }
-    applyBrandToDocument(clean, readBrandLogo());
   } catch {
     /* ignore */
   }
@@ -127,7 +125,8 @@ export function applyBrandToDocument(name?: string, logoDataUrl?: string): void 
       document.head.appendChild(link);
     }
     if (logo) {
-      link.type = logo.startsWith("data:image/svg") ? "image/svg+xml" : logo.startsWith("data:image/") ? logo.slice(5, logo.indexOf(";")) : "image/png";
+      // Let the browser detect remote avatar formats (GitHub URLs have no extension).
+      link.removeAttribute("type");
       link.href = logo;
     } else {
       link.type = "image/svg+xml";

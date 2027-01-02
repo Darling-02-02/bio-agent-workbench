@@ -23,6 +23,7 @@ export type Session = {
   model: string;
   compute: string;
   agent_auto: boolean;
+  sop_id?: string;
   selected_skills: string[];
   sub_agents?: SubAgentSpec[];
   parent_session_id?: string;
@@ -60,6 +61,7 @@ export type SkillsBundle = {
 };
 
 export type AgentInfo = {
+  custom?: boolean;
   id: string;
   label: string;
   available: boolean;

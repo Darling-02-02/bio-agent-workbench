@@ -27,10 +27,10 @@ class PromptIsolationTests(BackendCase):
                 captured.append(prompt)
                 yield {'type':'content','data':'verified'}
             with patch.object(main.agents,'stream_agent',stream):
-                result=(await self.client.post('/api/chat',json={'session_id':self.sid,'message':'hello','model':'dsh'})).json()
+                result=(await self.client.post('/api/chat',json={'session_id':self.sid,'message':'Explain RNA QC','model':'dsh'})).json()
                 await main.RUN_TASKS[result['run_id']]
                 sid=(await other.post('/api/sessions',json={})).json()['session']['id']
-                result=(await other.post('/api/chat',json={'session_id':sid,'message':'hello','model':'dsh'})).json()
+                result=(await other.post('/api/chat',json={'session_id':sid,'message':'Explain RNA QC','model':'dsh'})).json()
                 await main.RUN_TASKS[result['run_id']]
             self.assertIn('OWNER_PRIVATE_MARKER',captured[0])
             self.assertNotIn('OWNER_PRIVATE_MARKER',captured[1])

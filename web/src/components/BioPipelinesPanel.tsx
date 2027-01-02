@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, post } from "../api";
+import { api, patch, post } from "../api";
 import { scientificError, scientificFileUrl } from "./scientificFiles";
 
 type Input = { name: string; label?: string; required?: boolean; type?: string; default?: unknown };
@@ -104,6 +104,17 @@ export default function BioPipelinesPanel({ sessionId, onSendToChat }: {
   }
 
   const raw = (path: string) => scientificFileUrl(sessionId, path);
+  async function guideInChat() {
+    if (!selected || !sessionId || lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      await patch(`/api/sessions/${encodeURIComponent(sessionId)}`, { sop_id: selected.id });
+      onSendToChat(`请按标准 SOP「${selected.name}」逐步引导我。先核对当前数据阶段，每一步开始前询问并等待我的确认。以下只是待核对的参数草稿，不代表已确认或已执行：\n${JSON.stringify(values, null, 2)}`);
+    } catch (e) { if (alive.current) setError(scientificError(e)); }
+    finally { lock.current = false; if (alive.current) setBusy(false); }
+  }
   return <section className="card scientific-panel" aria-label="标准 SOP 流水线">
     <div className="row wrap scientific-heading"><b>🧪 标准 SOP 流水线</b><button className="btn sm" disabled={busy || loading} onClick={() => setReload(v => v + 1)}>刷新目录与文件</button></div>
     {loading && <div className="muted" role="status">加载 SOP…</div>}
@@ -121,7 +132,7 @@ export default function BioPipelinesPanel({ sessionId, onSendToChat }: {
       })}</div>
       {fileError && <div className="small muted" role="status">工作区文件：{fileError}</div>}
       {!sessionId && <div className="muted">请先选择会话</div>}
-      <div className="row wrap"><button className="btn primary" disabled={busy || !sessionId}>{busy ? "SOP 运行中…" : "▶ 运行标准 SOP"}</button>{selected.outputs.map(o => <span className="chip" key={o}>{o}</span>)}</div>
+      <div className="row wrap"><button type="button" className="btn primary" disabled={busy || !sessionId} onClick={() => void guideInChat()}>💬 在对话中逐步运行</button><button className="btn" disabled={busy || !sessionId}>{busy ? "SOP 处理中…" : "▶ 运行标准 SOP"}</button>{selected.outputs.map(o => <span className="chip" key={o}>{o}</span>)}</div>
     </form>}
     {error && <div className="scientific-error" role="alert">{error}</div>}
     {result && <div className="scientific-stack" aria-live="polite">

@@ -24,8 +24,8 @@ PUBMED_EMAIL = os.environ.get("PUBMED_EMAIL", "")
 PUBMED_TOOL = os.environ.get("PUBMED_TOOL", "bio-agent-workbench")
 ADMIN_EMAIL = os.environ.get("YCFS_ADMIN_EMAIL", "").strip().lower()
 
-APP_NAME = "灵敏度加满的工作台"
-APP_VERSION = "0.4.0-dev"
+APP_NAME = "肥鱼科研工作台"
+APP_VERSION = "0.4.0"
 
 DEFAULT_MODELS = [
     {"id": "group/smart-split", "label": "group/smart-split · Magpie 路由组", "owned_by": "magpie"},

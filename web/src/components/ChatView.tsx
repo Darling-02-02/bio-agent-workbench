@@ -1,7 +1,9 @@
 import MarkdownView from "./MarkdownView";
+import { AccountAvatar, PetAvatar } from "./Avatars";
 import DistillSkillModal from "./DistillSkillModal";
 import ExportReportModal from "./ExportReportModal";
 import WorkspaceDrawer from "./WorkspaceDrawer";
+import { groupWorkspaces, workspaceKey } from "../workspaces";
 import { buildRefPlotCodePrompt } from "./bioTemplates";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -16,7 +18,7 @@ type Props = {
   computes: ComputeInfo[];
   skills: Skill[];
   onSelectSession: (id: string) => void;
-  onNewSession: () => void;
+  onNewSession: (source?: Session) => void;
   onDeleteSession: (id: string) => void;
   onUpdateSession: (id: string, body: Partial<Session>) => Promise<Session | null>;
   onToggleSkill: (skillId: string) => void;
@@ -58,6 +60,23 @@ export default function ChatView(props: Props) {
   const [distillOpen, setDistillOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(() => (typeof window !== "undefined" ? window.innerWidth >= 1060 : true));
+  const [historyOpen, setHistoryOpen] = useState(false);
+  useEffect(() => {
+    const compact = window.matchMedia("(max-width: 1059px)");
+    const resize = () => {
+      setHistoryOpen(false);
+      if (compact.matches) setDrawerOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && compact.matches) resize();
+    };
+    compact.addEventListener("change", resize);
+    document.addEventListener("keydown", escape);
+    return () => {
+      compact.removeEventListener("change", resize);
+      document.removeEventListener("keydown", escape);
+    };
+  }, []);
   const [drawerTick, setDrawerTick] = useState(0);
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
@@ -111,7 +130,10 @@ export default function ChatView(props: Props) {
   useEffect(() => { setAttachments([]); setFiles([]); setFileOpen(false); setReport(null); setRecommendations([]); }, [session?.id, session?.effective_work_dir]);
   async function loadFiles() {
     if (!session) return;
-    try { const r = await api<{files: {path: string; name: string}[]}>(`/api/files?session_id=${encodeURIComponent(session.id)}`); setFiles(r.files); }
+    try {
+      const r = await api<{files: {path: string; name: string}[]}>(`/api/files?session_id=${encodeURIComponent(session.id)}`);
+      if (activeWorkspace.current === workspaceScope) setFiles(r.files);
+    }
     catch (e: any) { notify(e.message, "bad"); }
   }
   function toggleAttachment(path: string) { setAttachments(a => a.includes(path) ? a.filter(p => p !== path) : a.length < 20 ? [...a, path] : a); }
@@ -141,6 +163,7 @@ export default function ChatView(props: Props) {
       const fd = new FormData();
       fd.append("file", file, file.name || `ref_${Date.now()}.png`);
       const uploaded = await post<{file: {name: string; rel_path?: string; raw_url?: string}}>(`/api/files/upload?session_id=${encodeURIComponent(session.id)}`, fd);
+      if (activeWorkspace.current !== workspaceScope) return;
       const relPath = uploaded.file.rel_path || ("uploads/" + uploaded.file.name);
       const rawUrl = uploaded.file.raw_url || `/api/files/raw?session_id=${encodeURIComponent(session.id)}&path=${encodeURIComponent(relPath)}`;
       setAttachments((a) => (a.includes(relPath) || a.length >= 20 ? a : [...a, relPath]));
@@ -172,16 +195,22 @@ export default function ChatView(props: Props) {
     catch (e: any) { notify(e.message, "bad"); } finally { setReportBusy(false); }
   }
   async function copyText(text: string) { try { await navigator.clipboard.writeText(text); notify("已复制", "ok"); } catch { notify("复制失败，请检查剪贴板权限", "bad"); } }
-  const workspacePath = session?.effective_work_dir || session?.work_dir || "默认工作区";
-  const workspaceBase = (workspacePath.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || workspacePath).replace(/^session-/, "");
-  const workspaceName = workspaceBase.length > 12 ? workspaceBase.slice(0, 10) + "…" : workspaceBase;
-  const workspaceButton = <button className="btn sm primary" disabled={!session} title={workspacePath} onClick={props.onOpenWorkspace} >📁 工作区 · {workspaceName}</button>;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [input, setInput] = useState("");
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const input = drafts[workspaceScope] || "";
+  function setInput(value: string | ((current: string) => string)) {
+    setDrafts(prev => ({
+      ...prev,
+      [workspaceScope]: typeof value === "function" ? value(prev[workspaceScope] || "") : value,
+    }));
+  }
+  const [sendError, setSendError] = useState("");
   const [running, setRunning] = useState(false);
   const [runId, setRunId] = useState("");
-  const [tick, setTick] = useState(0);
-  const [loading, setLoading] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const toolsRef = useRef<HTMLDivElement>(null);
+  const [loadedScope, setLoadedScope] = useState("");
+  const loading = !!session && loadedScope !== workspaceScope;
   const [model, setModel] = useState((session?.model && !session.model.startsWith("api:") ? session.model : models.find(m => !m.id.startsWith("api:"))?.id) || "dsh");
   const [compute, setCompute] = useState(session?.compute || "local");
   const [auto, setAuto] = useState(!!session?.agent_auto);
@@ -203,14 +232,13 @@ export default function ChatView(props: Props) {
     setAuto(!!session.agent_auto);
   }, [session?.id, session?.model, session?.compute, session?.agent_auto, models]);
 
-  async function loadMessages(sid: string) {
-    setLoading(true);
+  async function loadMessages(sid: string, signal: AbortSignal) {
     try {
       const st = await api<{ messages: Message[]; running: boolean; run_id: string | null; tick: number }>(
-        `/api/chat/state?session_id=${encodeURIComponent(sid)}`
+        `/api/chat/state?session_id=${encodeURIComponent(sid)}`, { signal }
       );
+      if (signal.aborted || activeWorkspace.current !== workspaceScope) return;
       setMessages(withAttachments(sid, st.messages));
-      setTick(st.tick || 0);
       if (st.running && st.run_id) {
         setRunning(true);
         setRunId(st.run_id);
@@ -220,25 +248,28 @@ export default function ChatView(props: Props) {
         setRunId("");
       }
     } catch (e: any) {
-      notify("加载会话失败：" + (e?.message || String(e)), "bad");
+      if (!signal.aborted && activeWorkspace.current === workspaceScope) notify("加载会话失败：" + (e?.message || String(e)), "bad");
     } finally {
-      setLoading(false);
+      if (!signal.aborted && activeWorkspace.current === workspaceScope) setLoadedScope(workspaceScope);
     }
   }
 
   useEffect(() => {
     closeStream();
+    activeWorkspace.current = workspaceScope;
+    const controller = new AbortController();
+    setLoadedScope("");
+    setSendError("");
     setMessages([]);
     setRunning(false);
     setRunId("");
-    setTick(0);
-    if (session?.id) loadMessages(session.id);
-    return () => closeStream();
+    if (session?.id) loadMessages(session.id, controller.signal);
+    return () => { controller.abort(); activeWorkspace.current = ""; closeStream(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session?.id]);
+  }, [workspaceScope]);
 
   useEffect(() => {
-    if (props.pendingPrompt) {
+    if (session && props.pendingPrompt) {
       setInput(props.pendingPrompt);
       if (props.pendingAttachments && props.pendingAttachments.length > 0) {
         setAttachments((prev) => {
@@ -252,24 +283,29 @@ export default function ChatView(props: Props) {
       props.onConsumePendingPrompt();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.pendingPrompt]);
+  }, [props.pendingPrompt, session?.id]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, running]);
 
   useEffect(() => {
-    if (!running || !session) return;
-    const t = window.setInterval(async () => {
-      try {
-        const st = await api<{ tick: number; running: boolean }>(`/api/chat/state?session_id=${encodeURIComponent(session.id)}`);
-        setTick(st.tick || 0);
-      } catch {
-        /* ignore */
-      }
-    }, 1000);
-    return () => window.clearInterval(t);
-  }, [running, session?.id]);
+    if (!toolsOpen && !skillOpen && !fileOpen) return;
+    const close = () => { setToolsOpen(false); setSkillOpen(false); setFileOpen(false); };
+    const outside = (event: PointerEvent) => {
+      const target = event.target as HTMLElement;
+      if (!toolsRef.current?.contains(target)) setToolsOpen(false);
+      if (!target.closest(".skill-picker-wrap")) setSkillOpen(false);
+      if (!target.closest(".attachment-list, .attachment-tools")) setFileOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") close(); };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [toolsOpen, skillOpen, fileOpen]);
 
   function closeStream() {
     if (esRef.current) {
@@ -296,14 +332,21 @@ export default function ChatView(props: Props) {
     const es = new EventSource(`/api/stream?run_id=${encodeURIComponent(rid)}&start=0`);
     esRef.current = es;
     let finished = false;
+    let lastSeq = 0;
     es.onmessage = (e) => {
+      if (esRef.current !== es) return;
       let ev: any;
       try {
         ev = JSON.parse(e.data);
       } catch {
         return;
       }
-      if (ev.type === "thinking") {
+      // EventSource reconnects can replay buffered events from start=0.
+      if (typeof ev.seq === "number") {
+        if (ev.seq <= lastSeq) return;
+        lastSeq = ev.seq;
+      }
+      if (ev.type === "progress") {
         upsertAssistant((m) => ({ ...m, thinking: (m.thinking || "") + ev.data }));
       } else if (ev.type === "content") {
         upsertAssistant((m) => ({ ...m, content: (m.content || "") + ev.data }));
@@ -319,7 +362,7 @@ export default function ChatView(props: Props) {
       }
     };
     es.onerror = () => {
-      if (finished) return;
+      if (finished || esRef.current !== es) return;
       if (es.readyState === EventSource.CLOSED) {
         closeStream();
         setRunning(false);
@@ -331,6 +374,7 @@ export default function ChatView(props: Props) {
   async function refreshAfterRun(sid: string) {
     try {
       const r = await api<{ messages: Message[] }>(`/api/sessions/${sid}`);
+      if (activeWorkspace.current !== workspaceScope) return;
       setMessages(withAttachments(sid, r.messages));
       setDrawerTick((n) => n + 1);
       await props.onRefreshSessions();
@@ -377,8 +421,9 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
 }
 
   async function send(overrideText?: string) {
+    if (loading) return;
     if (!session) {
-      notify("请先新建一个会话", "warn");
+      props.onNewSession();
       return;
     }
     const text = (typeof overrideText === "string" ? overrideText : input).trim();
@@ -391,16 +436,17 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
       return;
     }
     if (typeof overrideText !== "string") setInput("");
+    setSendError("");
     const now = new Date().toISOString();
     const sentAttachments = [...attachments];
     const optimisticId = -Date.now();
+    const optimisticAssistantId = optimisticId - 1;
     setMessages((prev) => [
       ...prev,
       { id: optimisticId, role: "user", content: text, thinking: "", created_at: now, attachments: sentAttachments },
-      { id: -Date.now() - 1, role: "assistant", content: "", thinking: "", model, created_at: now },
+      { id: optimisticAssistantId, role: "assistant", content: "", thinking: "", model, created_at: now },
     ]);
     setRunning(true);
-    setTick(0);
     try {
       const r = await post<{ run_id: string; user_message_id: number }>("/api/chat", {
         session_id: session.id,
@@ -417,15 +463,21 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
         history.files[r.user_message_id] = sentAttachments;
         try { localStorage.setItem(history.key, JSON.stringify(history.files)); } catch { /* Keep in memory if storage is unavailable. */ }
       }
+      if (activeWorkspace.current !== workspaceScope) return;
       setMessages(prev => prev.map(m => m.id === optimisticId ? { ...m, id: r.user_message_id } : m));
       setAttachments(prev => prev.filter(path => !sentAttachments.includes(path)));
       setRunId(r.run_id);
       attachStream(r.run_id, session.id);
       props.onRefreshSessions();
     } catch (e: any) {
+      if (activeWorkspace.current !== workspaceScope) return;
       setRunning(false);
-      notify("发送失败：" + (e?.message || String(e)), "bad");
-      refreshAfterRun(session.id);
+      setMessages(prev => prev.filter(m => m.id !== optimisticId && m.id !== optimisticAssistantId));
+      setInput(prev => prev || text);
+      const message = "发送失败：" + (e?.status === 404 ? "当前会话已失效，请选择或新建会话后重试。" : (e?.message || String(e)));
+      setSendError(message);
+      notify(message, "bad");
+      if (e?.status === 404) void props.onRefreshSessions().catch(() => {});
     }
   }
 
@@ -455,8 +507,15 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
     if (session) await props.onUpdateSession(session.id, { agent_auto: v });
   }
 
-  // Group spawned child sessions cleanly right under their parent session in the left sidebar
-  const orderedSessions = useMemo(() => {
+  const activeGroup = session ? workspaceKey(session) : "";
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    if (activeGroup) setExpanded(prev => ({ ...prev, [activeGroup]: true }));
+  }, [activeGroup, session?.id]);
+
+  // Preserve child-agent nesting inside each workspace.
+  const groups = useMemo(() => groupWorkspaces(sessions).map(group => {
+    const sessions = group.items;
     const byId = new Map(sessions.map((s) => [s.id, s]));
     const childrenByParent = new Map<string, Session[]>();
     const roots: Session[] = [];
@@ -482,8 +541,8 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
     };
     for (const r of roots) visit(r, 0);
     for (const s of sessions) if (!visited.has(s.id)) flat.push({ session: s, depth: 0 });
-    return flat;
-  }, [sessions]);
+    return { ...group, flat };
+  }), [sessions]);
 
   const parentSession = useMemo(
     () => (session?.parent_session_id ? sessions.find((s) => s.id === session.parent_session_id) || null : null),
@@ -498,7 +557,7 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
   const modelOptions = useMemo(() => {
     const list = models.filter(m => !m.id.startsWith("api:"));
     if (session?.model && !session.model.startsWith("api:") && !list.some((m) => m.id === session.model)) {
-      list.unshift({ id: session.model, label: session.model });
+      list.unshift({ id: session.model, label: session.model + " · 未找到", available: false });
     }
     return list;
   }, [models, session?.model]);
@@ -522,91 +581,111 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
         }}
       />
 
-      <aside className="session-side">
+      <aside className={"session-side" + (historyOpen ? " history-open" : "")}>
         <div className="side-head">
-          <button className="btn primary" onClick={props.onNewSession}>＋ 新建对话</button>
+          <button className="btn history-toggle" aria-expanded={historyOpen} onClick={() => setHistoryOpen(v => !v)}>
+            {historyOpen ? "收起对话" : "历史对话"}
+          </button>
+          <button className="btn primary" onClick={() => { setHistoryOpen(false); props.onNewSession(); }}>＋ 新建对话</button>
         </div>
         <div className="session-list">
-          {orderedSessions.map(({ session: s, depth }) => (
-            <div
-              key={s.id}
-              className={
-                "session-item" +
-                (s.id === session?.id ? " active" : "") +
-                (depth > 0 || s.parent_session_id ? " is-child" : "")
-              }
-              onClick={() => {
-                if (editingSessionId !== s.id) props.onSelectSession(s.id);
-              }}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                const mx = Math.min(e.clientX, window.innerWidth - 168);
-                const my = Math.min(e.clientY, window.innerHeight - 138);
-                setSessionCtxMenu({ id: s.id, x: Math.max(8, mx), y: Math.max(8, my) });
-              }}
-              title="右键打开菜单（重命名 / 复制 / 删除），双击也可重命名"
-            >
-              <div className="session-title">
-                {editingSessionId === s.id ? (
-                  <input
-                    autoFocus
-                    value={editingTitle}
-                    onClick={(e) => e.stopPropagation()}
-                    onChange={(e) => setEditingTitle(e.target.value)}
-                    onBlur={() => void commitRename(s.id)}
-                    onKeyDown={(e) => {
-                      e.stopPropagation();
-                      if (e.key === "Enter") void commitRename(s.id);
-                      if (e.key === "Escape") setEditingSessionId(null);
-                    }}
-                    style={{ width: "100%", padding: "2px 6px", fontSize: 12.5 }}
-                  />
-                ) : (
-                  <>
-                    <span
-                      title="右键或双击重命名"
-                      onDoubleClick={(e) => {
-                        e.stopPropagation();
-                        setEditingSessionId(s.id);
-                        setEditingTitle(s.title || "");
-                      }}
-                    >
-                      {s.title || "未命名"}
-                    </span>
-                    <span className="row" style={{ gap: 2 }}>
-                      <button
-                        className="icon-btn"
-                        title="重命名会话"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setEditingSessionId(s.id);
-                          setEditingTitle(s.title || "");
-                        }}
-                      >
-                        ✎
-                      </button>
-                      <button
-                        className="icon-btn"
-                        title="删除会话"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          props.onDeleteSession(s.id);
-                        }}
-                      >
-                        ×
-                      </button>
-                    </span>
-                  </>
-                )}
+          {groups.map(group => {
+            const open = expanded[group.key] ?? group.key === activeGroup;
+            return <section className="workspace-group" key={group.key}>
+              <div className={"workspace-heading" + (group.key === activeGroup ? " current" : "")}>
+                <button className="workspace-toggle" title={group.path} aria-expanded={open}
+                  onClick={() => setExpanded(prev => ({ ...prev, [group.key]: !open }))}>
+                  <span aria-hidden="true">{open ? "▾" : "▸"}</span>
+                  <b>{group.name}</b><small>{group.items.length}</small>
+                </button>
+                <button className="icon-btn" title={"在「" + group.name + "」新建对话"}
+                  onClick={() => { setHistoryOpen(false); props.onNewSession(group.items[0]); }}>＋</button>
               </div>
-              <div className="session-meta">
-                {(depth > 0 || s.parent_session_id) && <span className="child-agent-badge">↳ 子智能体</span>}
-                <span>{fmtTime(s.updated_at)} · {s.model}</span>
-              </div>
-            </div>
-          ))}
-          {sessions.length === 0 && <div className="empty">还没有会话，点上方新建。</div>}
+              {open && group.flat.map(({ session: s, depth }) => (
+                <div
+                  key={s.id}
+                  className={
+                    "session-item" +
+                    (s.id === session?.id ? " active" : "") +
+                    (depth > 0 || s.parent_session_id ? " is-child" : "")
+                  }
+                  onClick={() => {
+                    if (editingSessionId !== s.id) {
+                      setHistoryOpen(false);
+                      props.onSelectSession(s.id);
+                    }
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const mx = Math.min(e.clientX, window.innerWidth - 168);
+                    const my = Math.min(e.clientY, window.innerHeight - 138);
+                    setSessionCtxMenu({ id: s.id, x: Math.max(8, mx), y: Math.max(8, my) });
+                  }}
+                  title="右键打开菜单（重命名 / 复制 / 删除），双击也可重命名"
+                >
+                  <div className="session-title">
+                    {editingSessionId === s.id ? (
+                      <input
+                        autoFocus
+                        value={editingTitle}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => setEditingTitle(e.target.value)}
+                        onBlur={() => void commitRename(s.id)}
+                        onKeyDown={(e) => {
+                          e.stopPropagation();
+                          if (e.key === "Enter") void commitRename(s.id);
+                          if (e.key === "Escape") setEditingSessionId(null);
+                        }}
+                        style={{ width: "100%", padding: "2px 6px", fontSize: 12.5 }}
+                      />
+                    ) : (
+                      <>
+                        <span
+                          title="右键或双击重命名"
+                          onDoubleClick={(e) => {
+                            e.stopPropagation();
+                            setEditingSessionId(s.id);
+                            setEditingTitle(s.title || "");
+                          }}
+                        >
+                          {s.title || "未命名"}
+                        </span>
+                        <span className="row" style={{ gap: 2 }}>
+                          <button
+                            className="icon-btn"
+                            title="重命名会话"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setEditingSessionId(s.id);
+                              setEditingTitle(s.title || "");
+                            }}
+                          >
+                            ✎
+                          </button>
+                          <button
+                            className="icon-btn"
+                            title="删除会话"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              props.onDeleteSession(s.id);
+                            }}
+                          >
+                            ×
+                          </button>
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  <div className="session-meta">
+                    {(depth > 0 || s.parent_session_id) && <span className="child-agent-badge">↳ 子智能体</span>}
+                    <span>{fmtTime(s.updated_at)} · {s.model}</span>
+                  </div>
+                </div>
+              ))}
+            </section>;
+          })}
+          {sessions.length === 0 && <div className="empty">暂无对话</div>}
         </div>
         {sessionCtxMenu && (() => {
           const target = sessions.find((x) => x.id === sessionCtxMenu.id);
@@ -658,9 +737,6 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
             document.body
           );
         })()}
-        <div className="side-foot">
-          <div className="muted small">账号：{props.user?.name || "—"}</div>
-        </div>
       </aside>
 
       <section className="chat-main">
@@ -677,18 +753,27 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
                 ↳ 子智能体 · 返回「{parentSession.title}」
               </button>
             )}
-            <span className="muted small"> · {model} · {compute === "local" ? "本机" : compute}</span>
+            {running && <span className="chip ok" role="status">生成中</span>}
+            {session?.sop_id && <button className="chip-btn" disabled={running} title="点击取消当前 SOP 提示层" onClick={() => props.onUpdateSession(session.id, { sop_id: "" })}>SOP · {session.sop_id} ×</button>}
           </div>
-          <div className="chat-head-right">{workspaceButton}<label className="ctrl-label">Agent / 模型<select value={model} onChange={e => changeModel(e.target.value)}>{modelOptions.map(m => <option key={m.id} value={m.id} disabled={m.available === false}>{m.label || m.id}</option>)}</select></label>
-            <label className="ctrl-label">算力<select value={compute} onChange={e => changeCompute(e.target.value)}>{computes.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label><button className="btn sm" onClick={() => setSkillOpen(v => !v)}>技能 {selectedSkillObjects.length}</button><label className="check-label"><input type="checkbox" checked={useRag} onChange={e => setUseRag(e.target.checked)} />知识库 RAG</label><label className="check-label"><input type="checkbox" checked={auto} onChange={toggleAuto} />自动执行</label><span className="chip">tick #{tick}</span>{compute.startsWith("ssh:") && <span className="chip ok">{computes.find(c => c.id === compute)?.label || "SSH"}</span>}
-            <span className={"chip " + (running ? "warn" : "ok")}>{running ? "SSE streaming…" : "idle"}</span>
+          <div className="chat-head-right">
+            <div ref={toolsRef} className="chat-tools">
+              <button className="btn sm" aria-expanded={toolsOpen} onClick={() => setToolsOpen(v => !v)} disabled={!session}>对话工具 ▾</button>
+              {toolsOpen && <div className="chat-tools-list" onClick={() => setToolsOpen(false)}>
+                <button onClick={() => setDistillOpen(true)}>蒸馏为技能</button>
+                <button onClick={generateReport} disabled={reportBusy}>{reportBusy ? "生成中…" : "生成报告"}</button>
+                <button onClick={() => setExportOpen(true)}>导出报告</button>
+                <button onClick={props.onOpenWorkspace}>更改工作区</button>
+              </div>}
+            </div>
             <button
               type="button"
               className={"btn sm" + (drawerOpen ? " active" : "")}
-              onClick={() => setDrawerOpen((v) => !v)}
+              aria-expanded={drawerOpen}
+              onClick={() => { setHistoryOpen(false); setDrawerOpen((v) => !v); }}
               title="展开/收起右侧文件夹窗口"
             >
-              📁 文件栏
+              文件栏
             </button>
           </div>
         </div>
@@ -759,6 +844,7 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
                 </svg>
               </div>
               <h3 className="chat-empty-title">Only for you Bio</h3>
+              {!session && <button type="button" className="btn primary" onClick={() => props.onNewSession()}>选择工作区</button>}
             </div>
           )}
           {messages.map((m, idx) => {
@@ -766,16 +852,16 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
             const quickChoices = isLastAssistant ? extractQuickChoices(m.content) : [];
             return (
               <div key={m.id} className={"msg " + m.role}>
-                <div className="avatar">{m.role === "user" ? "你" : "B"}</div>
+                {m.role === "user" ? <AccountAvatar user={props.user} className="avatar" /> : <PetAvatar className="avatar" />}
                 <div className="bubble">
                   <div className="msg-meta">
-                    {m.role === "user" ? "你" : "生信科研助手"}
+                    {m.role === "user" ? "你" : "肥鱼科研助手"}
                     {m.model ? " · " + m.model : ""}
                   </div>
                   {m.role === "assistant" && (m.thinking || (running && !m.content)) && (
                     <details className="thinking">
-                      <summary>{running && !m.content ? "正在思考…" : "查看思考过程"}</summary>
-                      <pre style={{ maxHeight: 160, overflow: "auto" }}>{m.thinking || "思考中…"}</pre>
+                      <summary>{running ? "正在分析 · 查看进度" : "查看分析摘要与进度"}</summary>
+                      <pre style={{ maxHeight: 160, overflow: "auto" }}>{m.thinking || "正在准备当前步骤…"}</pre>
                     </details>
                   )}
                   <div className="msg-content">
@@ -826,27 +912,24 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
 
         <div className="composer">
           <div className="ctrl-bar">
-            {workspaceButton}
             <label className="ctrl-label">
-              Agent / 模型
-              <select value={model} onChange={(e) => changeModel(e.target.value)}>
+              <select aria-label="Agent 模型" disabled={!session || running} value={model} onChange={(e) => changeModel(e.target.value)}>
                 {modelOptions.map(m => <option key={m.id} value={m.id} disabled={m.available === false}>{m.label || m.id}</option>)}
               </select>
             </label>
             <label className="ctrl-label">
-              算力
-              <select value={compute} onChange={(e) => changeCompute(e.target.value)}>
+              <select aria-label="算力" disabled={!session || running} value={compute} onChange={(e) => changeCompute(e.target.value)}>
                 {[false, true].map(remote => <optgroup key={String(remote)} label={remote ? "个人 SSH 主机" : "本机算力"}>{computes.filter(c => c.id.startsWith("ssh:") === remote).map(c => <option key={c.id} value={c.id}>{c.label}</option>)}</optgroup>)}
               </select>
             </label>
             <div className="skill-picker-wrap">
-              <button className={"btn sm" + (selectedSkillObjects.length ? " active" : "")} onClick={() => setSkillOpen((v) => !v)}>
-                技能 {selectedSkillObjects.length}
+              <button className={"btn sm" + (selectedSkillObjects.length ? " active" : "")} disabled={!session} aria-expanded={skillOpen} onClick={() => setSkillOpen((v) => !v)}>
+                技能{selectedSkillObjects.length ? " · " + selectedSkillObjects.length : ""}
               </button>
               {skillOpen && (
                 <div className="skill-pop">
                   <div className="pop-head">
-                    <b>按对话挂载技能</b>
+                    <b>对话技能</b>
                     <button className="link-btn" onClick={() => setSkillOpen(false)}>关闭</button>
                   </div>
                   <div className="skill-filters"><input aria-label="搜索技能" placeholder="搜索技能名称、描述或标签" value={skillQuery} onChange={e => setSkillQuery(e.target.value)} /><select aria-label="技能分类" value={skillCategory} onChange={e => setSkillCategory(e.target.value)}><option value="">全部分类</option>{Array.from(new Set(skills.map(s => s.category))).sort().map(c => <option key={c}>{c}</option>)}</select><label className="check-label"><input type="checkbox" checked={selectedOnly} onChange={e => setSelectedOnly(e.target.checked)} />仅已选</label><small>{filteredSkills.length} 项匹配</small></div>
@@ -864,27 +947,19 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
                       );
                     })}
                     {filteredSkills.length > skillLimit && <button className="btn" onClick={() => setSkillLimit(v => v + 60)}>显示更多（剩余 {filteredSkills.length - skillLimit}）</button>}
-                    {!filteredSkills.length && <div className="empty">没有匹配技能</div>}
+                    {!filteredSkills.length && <div className="empty">无匹配技能</div>}
                   </div>
                 </div>
               )}
             </div>
-            <label className="check-label"><input type="checkbox" checked={useRag} onChange={e => setUseRag(e.target.checked)} / >知识库 RAG</label>
+            <label className="check-label"><input type="checkbox" checked={useRag} disabled={!session} onChange={e => setUseRag(e.target.checked)} />知识库</label>
             <label className="check-label">
-              <input type="checkbox" checked={auto} onChange={toggleAuto} />
+              <input type="checkbox" checked={auto} disabled={!session || running} onChange={toggleAuto} />
               自动执行
             </label>
           </div>
 
-          <div className="row wrap attachment-tools">
-            <button type="button" className="btn sm" disabled={!session} onClick={() => {setFileOpen(!fileOpen); if (!fileOpen) loadFiles();}}>📎 工作区文件</button>
-            <button type="button" className="btn sm" disabled={!session} onClick={() => uploadRef.current?.click()}>↑ 上传文件</button>
-            <button type="button" className="btn sm primary" disabled={!session} onClick={() => refImgUploadRef.current?.click()} title="上传参考图并生成强制纯代码复现指令（严禁 AI 生图）">🎯 上传参考图（代码复现）</button>
-            <input hidden type="file" ref={uploadRef} onChange={e => {const file = e.target.files?.[0]; if (file) uploadFile(file); e.target.value = "";}} />
-            <input hidden type="file" accept="image/*,.png,.jpg,.jpeg,.webp,.svg" ref={refImgUploadRef} onChange={e => {const file = e.target.files?.[0]; if (file) uploadRefPlotImage(file); e.target.value = "";}} />
-            {input.trim() && <button type="button" className="btn sm" disabled={recommendBusy} onClick={recommend}>{recommendBusy ? "推荐中…" : "✨ 推荐技能"}</button>}
-          </div>
-          {fileOpen && <div className="attachment-list">{files.filter(f => !/(^|[\\/])_run_[0-9a-f]{8,}\./i.test(f.path)).map(f => <label key={f.path} className="check-label"><input type="checkbox" checked={attachments.includes(f.path)} disabled={!attachments.includes(f.path) && attachments.length >= 20} onChange={() => toggleAttachment(f.path)} />{f.path}</label>)}{!files.some(f => !/(^|[\\/])_run_[0-9a-f]{8,}\./i.test(f.path)) && <div className="muted">当前工作区没有可引用文件</div>}</div>}
+          {fileOpen && <div className="attachment-list">{files.filter(f => !/(^|[\\/])_run_[0-9a-f]{8,}\./i.test(f.path)).map(f => <label key={f.path} className="check-label"><input type="checkbox" checked={attachments.includes(f.path)} disabled={!attachments.includes(f.path) && attachments.length >= 20} onChange={() => toggleAttachment(f.path)} />{f.path}</label>)}{!files.some(f => !/(^|[\\/])_run_[0-9a-f]{8,}\./i.test(f.path)) && <div className="muted">暂无文件</div>}</div>}
           {!!attachments.length && <div className="chat-attachment-chips" aria-label="待发送附件">
             {attachments.map(path => <span className="chat-attachment-chip" key={path} title={path}>
               <span className="chat-attachment-name">{fileBasename(path)}</span>
@@ -892,6 +967,7 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
             </span>)}
           </div>}
           <div className="row wrap">{recommendations.map(s => <button type="button" className={"chip-btn" + (session?.selected_skills.includes(s.id) ? " on" : "")} key={s.id} title={s.description} onClick={() => props.onToggleSkill(s.id)}>{session?.selected_skills.includes(s.id) ? "✓ " : "+ "}{s.name} · {s.matched_terms.join("、")}</button>)}</div>
+          {sendError && <div className="scientific-error" role="alert">{sendError}</div>}
           <textarea
             className="composer-input"
             rows={2}
@@ -906,7 +982,8 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
               if (!el) return;
               if (!input) el.style.height = "48px";
             }}
-            placeholder="描述分析需求，或 Ctrl+V 粘贴文件…"
+            placeholder={session ? "输入消息或粘贴文件…" : "请先选择工作区…"}
+            disabled={!session || loading}
             onPaste={(e) => {
               const pastedFiles = Array.from(e.clipboardData.files);
               if (pastedFiles.length && session) {
@@ -926,30 +1003,31 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
           />
 
           <div className="composer-foot">
-            <div className="quick-btns">
-              <button type="button" className="quick" onClick={() => props.onNavigate("coder")}>生信工坊</button>
-              <button type="button" className="quick" onClick={() => props.onNavigate("tasks")}>任务</button>
-              <button type="button" className="quick" onClick={() => setDistillOpen(true)} disabled={!session}>✨ 蒸馏为 Skill</button>
-              <button type="button" className="quick" onClick={() => setExportOpen(true)} disabled={!session}>📄 导出科研报告</button>
-              <button type="button" className="quick" onClick={generateReport} disabled={!session || reportBusy}>{reportBusy ? "生成报告中…" : "📄 总结并生成报告"}</button>
-              <button type="button" className="quick" onClick={() => props.onNavigate("literature")}>参考文献速递</button>
-            </div>
+          <div className="row wrap attachment-tools">
+            <button type="button" className="btn sm" disabled={!session} onClick={() => {setFileOpen(!fileOpen); if (!fileOpen) loadFiles();}}>工作区文件</button>
+            <button type="button" className="btn sm" disabled={!session} onClick={() => uploadRef.current?.click()}>＋ 上传</button>
+            <button type="button" className="btn sm" disabled={!session} onClick={() => refImgUploadRef.current?.click()} title="上传参考图，用代码复现">参考图复现</button>
+            <input hidden type="file" ref={uploadRef} onChange={e => {const file = e.target.files?.[0]; if (file) uploadFile(file); e.target.value = "";}} />
+            <input hidden type="file" accept="image/*,.png,.jpg,.jpeg,.webp,.svg" ref={refImgUploadRef} onChange={e => {const file = e.target.files?.[0]; if (file) uploadRefPlotImage(file); e.target.value = "";}} />
+            {input.trim() && <button type="button" className="btn sm" disabled={recommendBusy} onClick={recommend}>{recommendBusy ? "推荐中…" : "推荐技能"}</button>}
+          </div>
             <div className="composer-actions">
               {running ? (
                 <button className="btn danger" onClick={stop}>停止</button>
               ) : (
-                <button className="btn primary" onClick={() => void send()} disabled={!session}>发送</button>
+                <button className="btn primary" onClick={() => void send()} disabled={!session || loading || !input.trim()}>发送</button>
               )}
             </div>
           </div>
-          <div className="selected-skills small muted">
-            当前会话技能：{selectedSkillObjects.length ? selectedSkillObjects.map((s) => s.name).join("、") : "无"}
-          </div>
+          {!!selectedSkillObjects.length && <div className="selected-skills small muted">
+            {selectedSkillObjects.map(s => s.name).join(" · ")}
+          </div>}
         </div>
       </section>
 
       {drawerOpen && (
         <WorkspaceDrawer
+          key={activeGroup}
           session={session}
           attachments={attachments}
           onToggleAttachment={toggleAttachment}

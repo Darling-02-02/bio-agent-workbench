@@ -8,7 +8,7 @@ namespace YcfsWorkbench;
 
 public partial class Form1 : Form
 {
-    private const string AppVersion = "0.4.0-dev";
+    private const string AppVersion = "0.4.0";
     private const string DefaultTitle = "灵敏度加满的工作台";
 
     private bool _started;

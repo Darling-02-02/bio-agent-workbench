@@ -75,6 +75,37 @@ class CustomWorkspaceTests(unittest.IsolatedAsyncioTestCase):
             reset = (await self.client.post(f"/api/sessions/{self.sid}/workspace", json={"work_dir": ""})).json()["session"]
             self.assertEqual(reset["work_dir"], "")
 
+    async def test_workspace_first_creation_and_reuse(self):
+        async def create(**payload):
+            r = await self.client.post("/api/sessions", json=payload)
+            self.assertEqual(r.status_code, 200, r.text)
+            return r.json()["session"]
+
+        with patch.dict(os.environ, {"YCFS_ENABLE_LOCAL_EXECUTION": "0"}):
+            first = await create(workspace_name="实验一")
+            self.assertEqual(Path(first["work_dir"]).name, "实验一")
+            (Path(first["work_dir"]) / "shared.txt").write_text("shared")
+            other = await create(workspace_session_id=first["id"])
+            self.assertNotEqual(first["id"], other["id"])
+            self.assertEqual(other["effective_work_dir"], first["work_dir"])
+            await self.client.delete("/api/sessions/" + first["id"])
+            files = (await self.client.get("/api/files", params={"session_id": other["id"]})).json()["files"]
+            self.assertIn("shared.txt", [f["name"] for f in files])
+            count = len((await self.client.get("/api/sessions")).json()["sessions"])
+            for payload, status in [({"work_dir": str(self.custom_dir)}, 403), ({"workspace_name": "../bad"}, 400),
+                                    ({"workspace_name": " "}, 400), ({"workspace_session_id": "missing"}, 404)]:
+                self.assertEqual((await self.client.post("/api/sessions", json=payload)).status_code, status)
+            self.assertEqual(len((await self.client.get("/api/sessions")).json()["sessions"]), count)
+            await self.client.post("/api/auth/register", json={"email":"other@example.test","name":"Other","password":"test-password-123"})
+            forbidden = await self.client.post("/api/sessions", json={"workspace_session_id": other["id"]})
+            self.assertEqual(forbidden.status_code, 404)
+            self.assertNotEqual((await create(workspace_name="实验一"))["work_dir"], other["work_dir"])
+
+        with patch.dict(os.environ, {"YCFS_ENABLE_LOCAL_EXECUTION": "1"}):
+            local = await create(work_dir=str(self.custom_dir))
+            self.assertEqual(Path(local["work_dir"]), self.custom_dir.resolve())
+            self.assertEqual((await create(workspace_session_id=local["id"]))["work_dir"], local["work_dir"])
+
     async def test_open_explorer_gated_and_safe(self):
         with patch.dict(os.environ, {"YCFS_ENABLE_LOCAL_EXECUTION": "0"}):
             blocked = await self.client.post("/api/fs/open-explorer", json={"session_id": self.sid})

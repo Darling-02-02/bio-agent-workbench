@@ -16,7 +16,7 @@ def main() -> None:
         sys.path.insert(0, str(script.parent))
         runpy.run_path(str(script), run_name='__main__')
         return
-    parser = argparse.ArgumentParser(description="灵敏度加满的工作台 · bundled backend")
+    parser = argparse.ArgumentParser(description="肥鱼科研工作台")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=int(os.environ.get("YCFS_PORT", "8000")))
     parser.add_argument("--data-dir", default="")

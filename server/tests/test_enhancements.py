@@ -88,10 +88,10 @@ class EnhancementsTests(BackendCase):
             await main.RUN_TASKS[run]
         for text in ('first goal', 'first finding', 'TP53 continue', 'attachment marker', 'RAG marker'):
             self.assertIn(text, received[0])
-        self.assertTrue({'thinking', 'content'}.issubset({e['type'] for e in main.RUNS[run]['events']}))
+        self.assertTrue({'progress', 'content'}.issubset({e['type'] for e in main.RUNS[run]['events']}))
         row = self.conn.execute('SELECT * FROM messages WHERE id=?', (result.json()['assistant_message_id'],)).fetchone()
         self.assertEqual(row['content'], 'TP53 conclusion')
-        self.assertEqual(row['thinking'], 'provider reasoning')
+        self.assertNotIn('provider reasoning', row['thinking'])
         self.assertEqual((await self.client.post('/api/chat', json={'session_id': self.sid, 'message': 'bad', 'attachments': ['../bad']})).status_code, 400)
         prompts = []
         async def cli(agent, prompt, ws):

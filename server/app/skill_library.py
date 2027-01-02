@@ -1,9 +1,4 @@
-"""Bundled bioinformatics skill library.
-
-The workbench ships the full 2436-skill library captured from the public
-library during reverse engineering. It lives in ``app/data/skills_library.json.gz``
-and is mirrored into SQLite on first start. Every skill is included and free.
-"""
+"""Load the bundled skill catalog and synchronize it with SQLite."""
 
 import gzip
 import json

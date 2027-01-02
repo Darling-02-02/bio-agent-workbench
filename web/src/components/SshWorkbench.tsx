@@ -359,7 +359,7 @@ export default function SshWorkbench({
                   disabled={!!busy}
                   onClick={() =>
                     act("test", async () => {
-                      const r = await post<Result>("/api/ssh/test", { id: h.id });
+                      const r = await post<Result>("/api/ssh/check", { id: h.id });
                       setTests((v) => ({ ...v, [h.id]: r }));
                       if (r.ok) notify(`连接成功：${h.name} (${r.latency_ms} ms)`, "ok");
                       else notify(`连接失败：${r.error || "请检查认证信息"}`, "bad");
@@ -557,7 +557,7 @@ export default function SshWorkbench({
                       className="mono"
                       value={form.private_key}
                       onChange={(e) => setForm({ ...form, private_key: e.target.value })}
-                      placeholder="-----BEGIN OPENSSH PRIVATE KEY-----&#10;..."
+                      placeholder="粘贴 SSH 私钥内容"
                     />
                   </label>
                   <label>
