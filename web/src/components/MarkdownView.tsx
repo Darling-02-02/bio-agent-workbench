@@ -245,6 +245,7 @@ function CodeBlock({ language, code: initialCode, sessionId, compute, onSendToCo
         )}
       </div>
       <textarea
+        className="md-code-editor"
         value={code}
         onChange={(e) => setCode(e.target.value)}
         onKeyDown={(e) => {
@@ -255,34 +256,9 @@ function CodeBlock({ language, code: initialCode, sessionId, compute, onSendToCo
         }}
         rows={lineCount}
         spellCheck={false}
-        style={{
-          width: "100%",
-          boxSizing: "border-box",
-          resize: "vertical",
-          border: "none",
-          outline: "none",
-          background: "#0b1220",
-          color: "#f1f5f9",
-          fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
-          fontSize: 13,
-          lineHeight: 1.5,
-          padding: "10px 12px",
-          display: "block",
-        }}
       />
       {(entries.length > 0 || canRun) && (
-        <div
-          style={{
-            borderTop: "1px solid rgba(148,163,184,0.28)",
-            background: "#0f172a",
-            color: "#e2e8f0",
-            borderBottomLeftRadius: 8,
-            borderBottomRightRadius: 8,
-            padding: "8px 12px",
-            fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
-            fontSize: 12,
-          }}
-        >
+        <div className="md-term-box">
           {entries.length > 0 && (
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
               <span style={{ color: "#94a3b8", fontSize: 11 }}>

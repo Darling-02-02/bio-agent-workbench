@@ -77,20 +77,12 @@ class AccountChatTests(unittest.TestCase):
 
     def test_chat_tools_and_detected_agents(self):
         expect(self.page.get_by_label('Agent 模型')).to_have_count(1)
+        expect(self.page.locator('.nav-tab').filter(has_text='智能体编排')).to_have_count(0)
         tools = self.page.locator('.chat-tools > button')
         tools.click()
         expect(self.page.locator('.chat-tools-list button')).to_have_count(4)
         self.page.keyboard.press('Escape')
         expect(tools).to_have_attribute('aria-expanded', 'false')
-        self.page.locator('.nav-tab').filter(has_text='智能体编排').click()
-        expect(self.page.locator('.team-presets')).to_have_count(0)
-        self.page.get_by_role('button', name='自定义协同组').click()
-        master = self.page.locator('.team-master-row select')
-        expect(master.locator('option')).to_have_text(['选择 Agent', 'DSH'])
-        create = self.page.get_by_role('button', name='创建协同组', exact=True)
-        expect(create).to_be_disabled()
-        master.select_option('dsh')
-        expect(create).to_be_enabled()
         self.assertFalse(self.errors)
 
     def test_compact_chat_history_and_drawer(self):

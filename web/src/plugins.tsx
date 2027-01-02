@@ -9,7 +9,6 @@ import type {
   ToastItem,
   User,
 } from "./types";
-import OrchestrationView from "./components/OrchestrationView";
 import ChatView from "./components/ChatView";
 import SkillsView from "./components/SkillsView";
 import EnvsView from "./components/EnvsView";
@@ -99,14 +98,6 @@ export const PLUGINS: WorkbenchPlugin[] = [
     ),
   },
   {
-    id: "teams",
-    label: "智能体编排",
-    icon: "⑂",
-    order: 15,
-    description: "智能体协同组",
-    render: (c: PluginCtx) => <OrchestrationView session={c.session} notify={c.notify} />,
-  },
-  {
     id: "skills",
     label: "技能",
     icon: "✦",
@@ -160,10 +151,8 @@ export const PLUGINS: WorkbenchPlugin[] = [
     label: "前沿模型",
     icon: "🧬",
     order: 45,
-    description: "生成式基因组、蛋白设计、单细胞与分子大模型，支持一键同步配置",
-    render: (c: PluginCtx) => (
-      <FrontierModelsView session={c.session} onSendToChat={c.sendToChat} notify={c.notify} />
-    ),
+    description: "生成式基因组、蛋白设计、单细胞与分子大模型（直达 Hugging Face）",
+    render: () => <FrontierModelsView />,
   },
   {
     id: "tasks",

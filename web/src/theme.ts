@@ -37,7 +37,7 @@ const NIGHT_THEME_KEY = "ycfs-night-theme";
 const BRAND_LOGO_KEY = "bio-brand-logo";
 const BRAND_NAME_KEY = "bio-brand-name";
 
-export const DEFAULT_BRAND_NAME = "Only for you Bio";
+export const DEFAULT_BRAND_NAME = "Only for your Bio";
 
 function isTheme(v: string | null): v is ThemeId {
   return v === "custom" || v === "genome" || v === "dark" || v === "light" || v === "sunny" || v === "ocean" || v === "forest";
@@ -283,7 +283,7 @@ export function readCustomAlpha(): number {
   } catch {
     /* ignore */
   }
-  return 0.84;
+  return 0.78;
 }
 
 export function saveCustomAlpha(alpha: number): void {

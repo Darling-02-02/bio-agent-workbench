@@ -1,4 +1,4 @@
-# Only for you Bio · 肥鱼科研工作台
+# Only for your Bio · 肥鱼科研工作台
 
 [![Workbench CI](https://github.com/Darling-02-02/bio-agent-workbench/actions/workflows/verify.yml/badge.svg)](https://github.com/Darling-02-02/bio-agent-workbench/actions/workflows/verify.yml)
 
@@ -34,7 +34,7 @@ python3 -m venv .venv
 
 1. 在服务所在电脑安装并登录所用的 Agent CLI。在「设置 → 本机 Agent」重新检测，本机管理员还可以保存自定义 CLI。识别到程序只代表找到了可执行文件。
 2. 从「对话」选择工作区、Agent 和所需技能。标准流程可以从「生信工坊」挂到当前对话。未开启自动执行时，助手会逐步请求确认。
-3. 在「智能体编排」创建协同组，配置主控和其他成员。工具调用、模型额度和输出速度取决于所选 CLI 与服务。
+3. 在「前沿模型」快速浏览生成式基因组、蛋白设计与单细胞基础模型并直达 Hugging Face，在「技能」中按中文说明挂载生信技能。工具调用、模型额度和输出速度取决于所选 CLI 与服务。
 4. 工作区文件可用于报告生成、参考图复现和文献整理。远程计算需要另外配置 SSH 主机，部分操作依赖 OpenSSH、R 或外部分析环境。
 
 ## 数据和权限

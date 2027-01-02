@@ -3,7 +3,7 @@ $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $server = Join-Path $root "server"
 Set-Location $server
 
-Write-Host "Only for you Bio"
+Write-Host "Only for your Bio"
 Write-Host "Workdir: $server"
 Write-Host "Default: http://127.0.0.1:8000/ (serves web/dist if built)"
 Write-Host ""

@@ -5,6 +5,7 @@ import ExportReportModal from "./ExportReportModal";
 import WorkspaceDrawer from "./WorkspaceDrawer";
 import { groupWorkspaces, workspaceKey } from "../workspaces";
 import { buildRefPlotCodePrompt } from "./bioTemplates";
+import { getSkillZh } from "../utils/skillZh";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, post } from "../api";
@@ -219,7 +220,15 @@ export default function ChatView(props: Props) {
   const [skillCategory, setSkillCategory] = useState("");
   const [selectedOnly, setSelectedOnly] = useState(false);
   const [skillLimit, setSkillLimit] = useState(60);
-  const filteredSkills = useMemo(() => skills.filter(s => (!skillCategory || s.category === skillCategory) && (!selectedOnly || session?.selected_skills.includes(s.id)) && (s.name + " " + s.description + " " + s.tags.join(" ")).toLowerCase().includes(skillQuery.toLowerCase())), [skills, skillQuery, skillCategory, selectedOnly, session?.selected_skills]);
+  const filteredSkills = useMemo(() => {
+    const q = skillQuery.trim().toLowerCase();
+    return skills.filter((s) => {
+      if (skillCategory && s.category !== skillCategory) return false;
+      if (selectedOnly && !session?.selected_skills.includes(s.id)) return false;
+      if (!q) return true;
+      return (s.name + " " + getSkillZh(s) + " " + s.description + " " + s.tags.join(" ")).toLowerCase().includes(q);
+    });
+  }, [skills, skillQuery, skillCategory, selectedOnly, session?.selected_skills]);
   useEffect(() => setRecommendations([]), [input]);
   useEffect(() => setSkillLimit(60), [skillQuery, skillCategory, selectedOnly]);
   const esRef = useRef<EventSource | null>(null);
@@ -742,7 +751,7 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
       <section className="chat-main">
         <div className="chat-head">
           <div className="row wrap">
-            <b>{session?.title || "Only for you Bio"}</b>
+            <b>{session?.title || "Only for your Bio"}</b>
             {parentSession && (
               <button
                 type="button"
@@ -754,7 +763,7 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
               </button>
             )}
             {running && <span className="chip ok" role="status">生成中</span>}
-            {session?.sop_id && <button className="chip-btn" disabled={running} title="点击取消当前 SOP 提示层" onClick={() => props.onUpdateSession(session.id, { sop_id: "" })}>SOP · {session.sop_id} ×</button>}
+            {session?.sop_id && <button className="chip-btn on" disabled={running} title="点击取消当前 SOP 提示层" onClick={() => props.onUpdateSession(session.id, { sop_id: "" })}>SOP · {({ bulk_rnaseq_deg: "Bulk RNA-seq 差异表达", pathway_enrichment_sop: "通路富集 ORA", survival_clinical_sop: "KM 生存分析", singlecell_qc_sop: "单细胞 QC & Marker" } as Record<string, string>)[session.sop_id] || session.sop_id} ×</button>}
           </div>
           <div className="chat-head-right">
             <div ref={toolsRef} className="chat-tools">
@@ -843,7 +852,7 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
                   </g>
                 </svg>
               </div>
-              <h3 className="chat-empty-title">Only for you Bio</h3>
+              <h3 className="chat-empty-title">Only for your Bio</h3>
               {!session && <button type="button" className="btn primary" onClick={() => props.onNewSession()}>选择工作区</button>}
             </div>
           )}
@@ -877,7 +886,7 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
                       style={{
                         marginTop: 10,
                         paddingTop: 8,
-                        borderTop: "1px solid rgba(148,163,184,0.22)",
+                        borderTop: "1px solid var(--line2)",
                         display: "flex",
                         flexWrap: "wrap",
                         gap: 8,
@@ -941,6 +950,7 @@ function extractQuickChoices(text: string): { key: string; label: string; summar
                           <input type="checkbox" checked={!!on} onChange={() => props.onToggleSkill?.(s.id)} />
                           <span>
                             <b>{s.name}</b>
+                            <small>{getSkillZh(s)}</small>
                             <small>{s.category} · {s.author}</small>
                           </span>
                         </label>

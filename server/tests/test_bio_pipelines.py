@@ -192,3 +192,71 @@ def test_invalid_replicates_and_zero_library(tmp_path):
     table(tmp_path/'matrix.tsv', ['gene','A','B','C'], [['G1',0,0,0]])
     with pytest.raises(ValueError, match='three cells'):
         run_pipeline('singlecell_qc_sop', tmp_path, dict(matrix_path='matrix.tsv', min_genes=0))
+
+
+def test_bulk_control_orientation_and_min_count_enforcement(tmp_path):
+    # 'Case' sorts alphabetically before 'Control', yet Control must stay the denominator.
+    rng = np.random.default_rng(7)
+    genes = ['UP_GENE', 'NOISE_LOW', 'SINGLE_SPIKE'] + [f'BG{i:02}' for i in range(40)]
+    counts = np.zeros((len(genes), 6), dtype=int)
+    counts[0, :3] = [1800, 1900, 1750]   # Case
+    counts[0, 3:] = [60, 55, 65]         # Control
+    counts[1, :] = [1, 1, 0, 0, 0, 0]    # sum=2 < min_count=10, nonzero=2 -> must be filtered
+    counts[2, :] = [500, 0, 0, 0, 0, 0]  # single-sample spike -> must be filtered
+    counts[3:, :] = rng.poisson(120, (40, 6))
+    samples = ['C1', 'C2', 'C3', 'N1', 'N2', 'N3']
+    table(tmp_path/'counts.tsv', ['gene', *samples], [(g, *r) for g, r in zip(genes, counts)])
+    table(tmp_path/'meta.tsv', ['Sample', 'Condition'], [(s, 'Case' if s.startswith('C') else 'Control') for s in samples])
+    result = run_pipeline('bulk_rnaseq_deg', tmp_path, dict(counts_path='counts.tsv', meta_path='meta.tsv', case_group='', control_group='', min_count=10))
+    assert result['qc_summary']['control_group'] == 'Control'
+    assert result['qc_summary']['case_group'] == 'Case'
+    deg = {r['gene']: r for r in read(Path(result['output_dir'])/'deg_all.tsv')}
+    assert float(deg['UP_GENE']['log2FoldChange']) > 2.0
+    assert deg['UP_GENE']['classification'] == 'Up'
+    assert 'NOISE_LOW' not in deg and 'SINGLE_SPIKE' not in deg
+
+
+def test_enrichment_supports_edger_seurat_columns_and_ensembl_hint(tmp_path):
+    table(tmp_path/'edger.tsv', ['symbol', 'logFC', 'FDR'], [
+        ['FKBP5', 2.4, 0.001], ['TSC22D3', 2.1, 0.002], ['ZBTB16', 1.9, 0.003],
+        ['PER1', 1.8, 0.004], ['SGK1', 1.6, 0.005], ['TP53', -2.5, 0.001], ['MYC', 3.0, 0.80],
+    ])
+    res = run_pipeline('pathway_enrichment_sop', tmp_path, dict(deg_path='edger.tsv', direction='up', padj_cutoff=0.05))
+    assert res['qc_summary']['selected_genes'] == 5
+    hit = next(r for r in read(Path(res['output_dir'])/'enrichment_results.tsv') if r['pathway'] == 'Glucocorticoid response')
+    assert float(hit['padj']) < 0.05
+    hint_res = run_pipeline('pathway_enrichment_sop', tmp_path, dict(genes=['ENSG00000141510', 'ENSG00000146648']))
+    assert 'Ensembl' in hint_res['qc_summary'].get('id_hint', '')
+
+
+def test_singlecell_dot_mt_genes_and_tcga_survival_aliases(tmp_path):
+    rng = np.random.default_rng(11)
+    counts = rng.poisson(3, (60, 20))
+    counts[0, :2] = 600  # R make.names() converts MT-CO1 -> MT.CO1
+    genes = ['MT.CO1'] + [f'G{i}' for i in range(59)]
+    table(tmp_path/'sc.tsv', ['gene', *[f'C{i}' for i in range(20)]], [(g, *r) for g, r in zip(genes, counts)])
+    sc = run_pipeline('singlecell_qc_sop', tmp_path, dict(matrix_path='sc.tsv', min_genes=10, n_hvg=20, n_clusters=2))
+    assert sc['qc_summary']['n_mitochondrial_genes'] == 1
+    assert sc['qc_summary']['n_cells_filtered'] == 2
+
+    rows = [(i + 1, 1, 'High') for i in range(15)] + [(25 + i, int(i < 10), 'Low') for i in range(15)]
+    table(tmp_path/'tcga.tsv', ['OS.time', 'OS', 'risk'], rows)
+    surv = run_pipeline('survival_clinical_sop', tmp_path, dict(clinical_path='tcga.tsv', group_col='risk'))
+    assert surv['qc_summary']['n_total'] == 30
+    assert surv['qc_summary']['log_rank']['pvalue'] < 0.01
+
+
+def test_catalog_contains_structured_stages_and_skill_outline_preserved():
+    from app import enhancements, chat_workflow
+    for item in PIPELINE_CATALOG:
+        assert len(item['stages']) >= 4
+        assert item['upstream_prerequisite']
+        assert item['scientific_notes']
+        assert set(item['default_params']).issubset(item['param_meta'])
+    prompt_text = chat_workflow.prompt(sop_id='singlecell_qc_sop')
+    assert '上游前置要求' in prompt_text and '质控闸门' in prompt_text
+    long_skill = '# Intro\n' + ('detail ' * 1200) + '\n## Step 4: Clustering\nBody\n## Step 5: QC Gate & Plot\nEnd\n'
+    parts = enhancements.skill_prompt_parts([{'name': 'scanpy-full', 'body': long_skill}])
+    assert len(parts[1].split('\n', 1)[1]) <= 6000
+    assert enhancements.TRUNCATION in parts[1]
+    assert 'Step 5: QC Gate & Plot' in parts[1]

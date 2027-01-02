@@ -30,6 +30,43 @@ SKILL_SOP_HEADER = (
 )
 
 
+def _skill_outline(text: str, max_chars: int = 1100) -> str:
+    """Extract Markdown headings from the truncated tail so downstream SOP steps are never lost."""
+    headings: list[str] = []
+    for raw in text.splitlines():
+        m = re.match(r'^\s*(#{1,3})\s+(.+?)\s*$', raw)
+        if not m:
+            continue
+        title = re.sub(r'\s+#+\s*$', '', m.group(2)).strip()
+        if title:
+            indent = '  ' * (len(m.group(1)) - 1)
+            headings.append(f'{indent}- {title}')
+    if not headings:
+        return ''
+    header = '\n\n## 后续流程与质控大纲（完整保留未截断步骤）\n'
+    out = header
+    for item in headings:
+        line = item + '\n'
+        if len(out) + len(line) > max_chars:
+            break
+        out += line
+    return out.rstrip() if out != header else ''
+
+
+def clipped_skill_body(text: str, budget: int = 6000) -> str:
+    if len(text) <= budget:
+        return text
+    # Reserve space for the tail outline when the skill contains Markdown sections beyond the cut.
+    probe_cut = max(0, budget - len(TRUNCATION))
+    outline = _skill_outline(text[probe_cut:], max_chars=min(1100, budget // 4))
+    if not outline:
+        return clipped(text, budget)
+    head_budget = max(0, budget - len(TRUNCATION) - len(outline))
+    if head_budget < 800:
+        return clipped(text, budget)
+    return text[:head_budget] + TRUNCATION + outline
+
+
 def skill_prompt_parts(rows):
     rows = list(rows)
     if not rows:
@@ -37,7 +74,7 @@ def skill_prompt_parts(rows):
     parts = [SKILL_SOP_HEADER]
     remaining = 24000 - len(SKILL_SOP_HEADER) - 2
     for row in rows:
-        part = f"### 技能：{row['name']}\n" + clipped(row['body'], 6000)
+        part = f"### 技能：{row['name']}\n" + clipped_skill_body(row['body'], 6000)
         if len(part) > remaining:
             if remaining >= len(TRUNCATION):
                 parts.append(clipped(part, remaining))

@@ -37,16 +37,45 @@ _STYLE = {'figure.facecolor': '#FFFFFF', 'axes.facecolor': '#FFFFFF',
 PIPELINE_CATALOG = [
     dict(id='bulk_rnaseq_deg', name='Bulk RNA-seq 标准化差异表达与质控 SOP', category='transcriptomics',
          description='CPM, Welch screening, BH FDR and SVD PCA; exploratory, not DESeq2/edgeR.',
+         upstream_prerequisite='若输入为原始测序文件（FASTQ / .fq.gz），须先完成上游流程：fastp 质控去接头 → HISAT2/STAR 比对参考基因组 → samtools 排序建索引 → featureCounts/Salmon 定量生成基因计数矩阵，再进入本 SOP 下游分析。',
+         scientific_notes='本内置 SOP 使用 log2(CPM+1) + Welch t 检验 + BH-FDR 做快速可复现探索性筛选；正式投稿/毕业论文交付建议在对话中衔接 PyDESeq2 / DESeq2 或 edgeR 负二项分布模型，并在存在批次效应时纳入协变量。',
+         stages=[
+             dict(step=1, title='输入数据与分组核对', purpose='确认计数矩阵与样本分组表一一对应，明确实验组 vs 对照组方向', qc_gate='每组 ≥ 2 个生物学重复、无负值/非有限值、无零文库样本'),
+             dict(step=2, title='低表达基因过滤与文库质控', purpose='剔除总计数低于阈值或仅单样本偶发表达的噪声基因，记录文库大小与样本相关性', qc_gate='过滤后保留足够可检基因，检查样本间相关系数与异常离群样本'),
+             dict(step=3, title='标准化与 PCA 降维质控', purpose='计算 log2(CPM+1) 并基于高变基因做 SVD PCA，核查组间分离与批次效应', qc_gate='确认同组重复聚集趋势及 PC1/PC2 方差解释率'),
+             dict(step=4, title='差异表达检验与多重校正', purpose='执行组间差异检验并做 Benjamini-Hochberg FDR 校正，按 FC 与 padj 划分上/下调基因', qc_gate='同时核查 log2FC 方向（Case vs Control）与 BH 校正 padj 阈值'),
+             dict(step=5, title='出版级图表与复现清单交付', purpose='生成 300 dpi PNG + 矢量 SVG 火山图与 PCA-热图，并写入 SHA-256 输入指纹清单', qc_gate='所有图表通过 plot_critic 视觉审计且附带完整 sop_run_manifest.json'),
+         ],
+         param_meta=dict(
+             min_count=dict(label='最小总表达计数 (min_count)', hint='过滤掉所有样本总和低于该值的低表达噪声基因（默认 10）'),
+             fc_cutoff=dict(label='差异倍数阈值 (|log2FC|)', hint='判定显著上/下调的最小 |log2FoldChange|（1 表示 2 倍变化）'),
+             padj_cutoff=dict(label='校正显著性阈值 (BH padj)', hint='Benjamini-Hochberg 多重检验校正后的 FDR 阈值（常用 0.05）'),
+             top_label_n=dict(label='火山图标注基因数 (每侧)', hint='火山图上调与下调两侧各标注的 Top 显著基因个数'),
+         ),
          inputs=[
              dict(name='counts_path', label='表达矩阵文件 (TSV/CSV)', required=True, type='file'),
              dict(name='meta_path', label='样本分组表 (TSV/CSV)', required=True, type='file'),
-             dict(name='case_group', label='实验组名（可选）', required=False, type='string'),
-             dict(name='control_group', label='对照组名（可选）', required=False, type='string'),
+             dict(name='case_group', label='实验组名（可选，留空自动识别）', required=False, type='string'),
+             dict(name='control_group', label='对照组名（可选，留空自动识别）', required=False, type='string'),
          ],
          outputs=['deg_all.tsv', 'deg_sig.tsv', 'pca_scores.tsv', 'qc_summary.json', 'volcano_deg.png', 'volcano_deg.svg', 'pca_heatmap.png', 'pca_heatmap.svg', 'sop_run_manifest.json'],
          default_params=dict(min_count=10, fc_cutoff=1., padj_cutoff=.05, top_label_n=10)),
     dict(id='pathway_enrichment_sop', name='差异基因通路富集分析 (ORA) SOP', category='pathways',
          description='Hypergeometric ORA against GMT or compact canonical human-symbol sets.',
+         upstream_prerequisite='需先完成上游差异表达分析（支持 DESeq2 / edgeR / limma / Seurat / Scanpy 导出的 DEG 表）或整理目标基因列表；跨物种或 Ensembl ID 需先转换为标准 Gene Symbol 或提供对应 GMT 文件。',
+         scientific_notes='内置 30 条经典人类核心通路（canonical-core-v1）适合离线教学与快速定位；正式科研与论文分析请提供 MSigDB / GO / KEGG GMT 文件，或在对话中调用 clusterProfiler / gseapy 做 ORA + GSEA 联合验证。',
+         stages=[
+             dict(step=1, title='差异基因筛选与方向拆分', purpose='按 padj 阈值与上下调方向提取候选基因集（兼容 padj/FDR/adj.P.Val 与 log2FC/logFC）', qc_gate='确认筛选后基因数合理且 ID 类型与通路库一致'),
+             dict(step=2, title='基因集与背景全集核对', purpose='加载用户自定义 GMT 或内置核心通路，确认背景基因数 ≥ 查询集与通路并集', qc_gate='无空通路、无重复通路名，背景全集满足超几何检验前提'),
+             dict(step=3, title='超几何过表征检验与 BH 校正', purpose='逐条计算超几何富集 P 值、Fold Enrichment、Gene Ratio 及 BH-FDR 校正 padj', qc_gate='报告显著通路数与重叠核心基因清单，零重叠时提示 ID 匹配核查'),
+             dict(step=4, title='富集气泡图与清单导出', purpose='输出富集结果表及 300 dpi PNG + SVG 气泡图，并记录参数与输入指纹', qc_gate='图注清晰、配色克制且通过 plot_critic 审计'),
+         ],
+         param_meta=dict(
+             direction=dict(label='筛选方向 (direction)', hint='all 全部显著基因 / up 仅上调基因 / down 仅下调基因', options=['all', 'up', 'down']),
+             padj_cutoff=dict(label='显著性阈值 (padj)', hint='筛选差异基因及统计显著通路的校正 P 值门槛（常用 0.05）'),
+             top_n=dict(label='展示通路数 (top_n)', hint='富集气泡图最多展示的显著通路条数（默认 15）'),
+             background_size=dict(label='背景基因总数', hint='超几何检验的背景基因组大小（人类蛋白编码基因常用 20000）'),
+         ),
          inputs=[
              dict(name='deg_path', label='差异基因表文件 (TSV/CSV)', required=False, type='file'),
              dict(name='genes', label='或直接输入基因列表 (JSON 数组，可选)', required=False, type='array'),
@@ -56,6 +85,17 @@ PIPELINE_CATALOG = [
          default_params=dict(direction='all', padj_cutoff=.05, top_n=15, background_size=20000)),
     dict(id='survival_clinical_sop', name='临床生存分析 (Kaplan-Meier + Log-Rank) SOP', category='clinical',
          description='Product-limit survival, Greenwood log-log intervals and multigroup Mantel-Cox test.',
+         upstream_prerequisite='原始临床随访表需先清洗缺失值、统一时间单位（月/天）并将结局事件编码为 0（删失）/ 1（终点事件）；若按基因表达分组，需先完成样本 ID 对齐与表达量标准化。',
+         scientific_notes='采用 Kaplan-Meier 乘积极限估计、95% Greenwood log-log 置信区间与多组 Mantel-Cox Log-Rank 检验（含并列死亡超几何方差）；如需校正年龄/分期等混杂因素，请在对话中进一步执行多因素 Cox 比例风险回归并检验 PH 假设。',
+         stages=[
+             dict(step=1, title='临床随访列与编码核对', purpose='自动识别时间列、事件列与分组/表达列，校验非负时间与 0/1 二值结局', qc_gate='无负生存时间、无非法事件编码、至少形成 2 个有效分组'),
+             dict(step=2, title='连续变量切分（如适用）', purpose='若输入连续表达值，按中位数或上下四分位数切分 High/Low 组并记录切点', qc_gate='四分位切分记录排除中间样本数，避免切点重合'),
+             dict(step=3, title='KM 生存曲线与 Log-Rank 检验', purpose='计算各组生存概率、95% Greenwood 区间、中位生存期、风险人数与 Mantel-Cox P 值', qc_gate='生存概率单调非递增、置信区间合法、展示风险人数表'),
+             dict(step=4, title='出版级生存图与摘要交付', purpose='输出含风险表的 300 dpi PNG + SVG 生存图、KM 曲线数据表与 JSON 摘要', qc_gate='标注删失刻度与 Log-Rank P 值并通过 plot_critic 审计'),
+         ],
+         param_meta=dict(
+             split_method=dict(label='连续表达分组方式', hint='median 按中位数分高低组；quartile 取上下 25% 对比', options=['median', 'quartile']),
+         ),
          inputs=[
              dict(name='clinical_path', label='临床生存表 (TSV/CSV)', required=True, type='file'),
              dict(name='group_col', label='分组或表达列名', required=True, type='string'),
@@ -66,6 +106,21 @@ PIPELINE_CATALOG = [
          default_params=dict(split_method='median')),
     dict(id='singlecell_qc_sop', name='单细胞转录组质控、高变基因与聚类 Marker SOP', category='singlecell',
          description='Mitochondrial QC, log CP10k, HVG, deterministic PCA/k-means and Welch markers.',
+         upstream_prerequisite='若输入为 10x/BD 等原始测序 FASTQ 文件，须先完成上游比对定量（Cell Ranger / STARsolo / kb-python）生成基因×细胞计数矩阵，再进入本 SOP；大数据集（>5000 细胞）建议在对话中使用 Scanpy / Seurat + Harmony/scVI。',
+         scientific_notes='本内置 SOP 提供确定性单细胞质控（线粒体比例 + 检出基因数）、log1p(CP10k) 归一化、高变基因、20-PC 聚类与簇间 Welch Marker 筛选；深度分析请在对话中衔接 Scanpy/Seurat 执行双细胞检测（Scrublet/DoubletFinder）、Leiden 聚类、UMAP 与 Marker 细胞类型注释。',
+         stages=[
+             dict(step=1, title='矩阵格式与线粒体基因识别', purpose='校验基因×细胞非负计数矩阵，识别 MT-/mt-/MT. 线粒体基因并统计每细胞 UMI 与基因数', qc_gate='核查线粒体基因检出数，若为 0 需确认基因命名规范'),
+             dict(step=2, title='低质量细胞质控过滤', purpose='按最少检出基因数与最大线粒体占比过滤死细胞/空液滴，输出逐细胞 QC 表', qc_gate='通过质控细胞数充足，过滤比例异常（>50%）时回看阈值分布'),
+             dict(step=3, title='文库归一化与高变基因筛选', purpose='执行 CP10k 归一化 + log1p 变换，按方差/均值离散度筛选 Top N 高变基因', qc_gate='输出高变基因列表及离散度散点图，确认无零表达异常'),
+             dict(step=4, title='PCA 降维与确定性聚类', purpose='对高变基因矩阵做 SVD PCA，基于前 20 个主成分聚类或对齐用户提供的细胞注释表', qc_gate='记录 PC1/PC2 方差解释率与各群细胞数分布'),
+             dict(step=5, title='簇间 Marker 筛选与三联图交付', purpose='对每群执行一对多差异检验 + BH-FDR 校正输出 Marker 表，生成 QC/HVG/PCA 三联图', qc_gate='输出 300 dpi PNG + SVG 及完整可复现 sop_run_manifest.json'),
+         ],
+         param_meta=dict(
+             min_genes=dict(label='细胞最少检出基因数 (min_genes)', hint='过滤掉基因数过低的空液滴或碎片细胞（常见 50–500）'),
+             max_mt_pct=dict(label='线粒体占比上限 (%)', hint='线粒体基因计数超过该百分比视为受损/凋亡细胞（常用 10–20%）'),
+             n_hvg=dict(label='高变基因数 (n_hvg)', hint='用于 PCA 降维与聚类的 Top 高变基因数量（小矩阵 200，大矩阵 2000）'),
+             n_clusters=dict(label='自动聚类簇数 (n_clusters)', hint='未提供细胞注释表时自动划分的细胞群数量'),
+         ),
          inputs=[
              dict(name='matrix_path', label='基因×细胞矩阵 (TSV/CSV)', required=True, type='file'),
              dict(name='clusters_path', label='细胞聚类表（可选，留空自动聚类）', required=False, type='file'),
@@ -219,21 +274,56 @@ def _save(fig, out, name, audits):
     fig.clear()
 
 
+_CONTROL_TOKENS = {
+    'control', 'ctrl', 'ctl', 'wt', 'wildtype', 'wild_type', 'normal', 'healthy',
+    'mock', 'vehicle', 'pbs', 'dmso', 'untreated', 'baseline', 'blank', 'nc', 'neg',
+    '对照', '对照组', '正常', '正常组', '空白',
+}
+
+
+def _find_col(header, aliases):
+    for a in aliases:
+        if a in header:
+            return a
+    low_map = {c.strip().lower(): c for c in header}
+    for a in aliases:
+        hit = low_map.get(a.lower())
+        if hit is not None:
+            return hit
+    return None
+
+
+def _pick_control_group(groups):
+    for g in groups:
+        norm = g.strip().lower()
+        if norm in _CONTROL_TOKENS or any(re.fullmatch(rf'{t}(?:[-_\s]?\d+)?', norm) for t in _CONTROL_TOKENS):
+            return g
+    return groups[0]
+
+
 def _bulk(root, p, out, audits):
     h, rows = _table(_path(root, p['meta_path']))
-    gc = 'group' if 'group' in h else 'condition'
-    if 'sample' not in h or gc not in h:
+    sc = _find_col(h, ('sample', 'sample_id', 'sampleid', 'sample_name', 'id'))
+    gc = _find_col(h, ('group', 'condition', 'treatment', 'cohort', 'phenotype'))
+    if not sc or not gc:
         raise ValueError('Metadata requires sample and group/condition')
-    si, gi = h.index('sample'), h.index(gc)
-    meta = {r[si]: r[gi] for r in rows}
+    si, gi = h.index(sc), h.index(gc)
+    meta = {r[si].strip(): r[gi].strip() for r in rows}
     if len(meta) != len(rows):
         raise ValueError('Metadata must uniquely label every count sample')
     genes, samples, counts = _matrix(_path(root, p['counts_path']), expected_samples=set(meta))
     if any(s not in meta for s in samples):
         raise ValueError('Metadata must uniquely label every count sample')
     groups = sorted(set(meta[s] for s in samples))
-    control = p.get('control_group', groups[0])
-    case = p.get('case_group', next((g for g in groups if g != control), None))
+    req_case = str(p.get('case_group') or '').strip()
+    req_ctrl = str(p.get('control_group') or '').strip()
+    if req_ctrl:
+        control = req_ctrl
+    elif req_case:
+        control = _pick_control_group([g for g in groups if g != req_case] or groups)
+    else:
+        control = _pick_control_group(groups)
+    case = req_case or next((g for g in groups if g != control), None)
     if control == case or control not in groups or case not in groups:
         raise ValueError('Two distinct observed case/control groups required')
     p.update(case_group=case, control_group=control)
@@ -244,7 +334,7 @@ def _bulk(root, p, out, audits):
     lib = counts.sum(axis=0)
     if (lib <= 0).any():
         raise ValueError('Zero library size')
-    keep = (counts.sum(axis=1) >= p['min_count']) | ((counts > 0).sum(axis=1) >= 2)
+    keep = (counts.sum(axis=1) >= p['min_count']) & ((counts > 0).sum(axis=1) >= 2)
     if not keep.any():
         raise ValueError('No genes pass expression filtering')
     x = np.log2(counts[keep] / lib * 1e6 + 1)
@@ -265,7 +355,8 @@ def _bulk(root, p, out, audits):
     with np.errstate(invalid='ignore', divide='ignore'):
         corr = np.nan_to_num(np.corrcoef(x.T), nan=0.)
     np.fill_diagonal(corr, 1)
-    qc = dict(n_genes_input=len(counts), n_genes_tested=len(x), n_samples=len(samples),
+    qc = dict(n_genes_input=len(counts), n_genes_tested=len(x), n_genes_filtered=int(len(counts) - len(x)),
+              n_samples=len(samples), case_group=case, control_group=control, comparison=f'{case} vs {control}',
               library_sizes=dict(zip(samples, lib.tolist())), sample_correlation=corr.tolist(),
               sample_order=samples, pca_explained_variance_pct=var.tolist(),
               up=int((cls == 'Up').sum()), down=int((cls == 'Down').sum()),
@@ -276,7 +367,7 @@ def _bulk(root, p, out, audits):
         sel = cls == label; ax.scatter(fc[sel], y[sel], s=16, c=color, label=label, alpha=.85)
     ax.axhline(-np.log10(p['padj_cutoff']), color=PALETTE[5], ls='--', lw=.7)
     for v in (-p['fc_cutoff'], p['fc_cutoff']): ax.axvline(v, color=PALETTE[5], ls='--', lw=.7)
-    ax.set(xlabel='log2 fold change', ylabel='−log10 adjusted P')
+    ax.set(xlabel=f'log2 fold change ({case} vs {control})', ylabel='−log10 adjusted P')
     ax.legend(frameon=False)
     # A compact composition strip summarizes the actual Up/Down/NS proportions.
     strip = ax.inset_axes([0, 1.04, 1, .11])
@@ -319,18 +410,23 @@ def _bulk(root, p, out, audits):
 def _enrichment(root, p, out, audits):
     direction = p['direction']
     if direction not in ('all', 'up', 'down'): raise ValueError('Invalid direction')
+    detected_cols = {}
     if p.get('deg_path'):
         h, rows = _table(_path(root, p['deg_path']))
-        gene_col = next((x for x in ('gene', 'symbol', 'gene_symbol', 'Gene', 'GeneSymbol', 'gene_id') if x in h), h[0])
-        if direction != 'all' and 'log2FoldChange' not in h: raise ValueError('Direction requires log2FoldChange')
+        gene_col = _find_col(h, ('gene', 'symbol', 'gene_symbol', 'gene_name', 'Gene', 'GeneSymbol', 'gene_id', 'names')) or h[0]
+        padj_col = _find_col(h, ('padj', 'p_val_adj', 'pvals_adj', 'FDR', 'fdr', 'adj.P.Val', 'qvalue', 'q_value'))
+        fc_col = _find_col(h, ('log2FoldChange', 'log2FC', 'logFC', 'avg_log2FC', 'logfoldchanges', 'lfc'))
+        detected_cols = {'gene_col': gene_col, 'padj_col': padj_col, 'fc_col': fc_col}
+        if direction != 'all' and not fc_col: raise ValueError('Direction requires log2FoldChange (or logFC / avg_log2FC)')
         selected = []
         for r in rows:
-            if 'padj' in h:
-                try: q = float(r[h.index('padj')])
+            if padj_col:
+                try: q = float(r[h.index(padj_col)])
                 except ValueError: continue
                 if not np.isfinite(q) or not 0 <= q <= p['padj_cutoff']: continue
-            if direction != 'all':
-                fc = float(r[h.index('log2FoldChange')])
+            if direction != 'all' and fc_col:
+                try: fc = float(r[h.index(fc_col)])
+                except ValueError: continue
                 if not np.isfinite(fc) or (fc <= 0 if direction == 'up' else fc >= 0): continue
             selected.append(r[h.index(gene_col)])
     else:
@@ -344,9 +440,12 @@ def _enrichment(root, p, out, audits):
     if p.get('gmt_path'):
         sets = {}; source = 'user GMT'
         for line in _path(root, p['gmt_path']).read_text(encoding='utf-8-sig').splitlines():
+            if not line.strip():
+                continue
             r = line.split('\t')
-            if len(r) < 3 or not r[0] or r[0] in sets: raise ValueError('Malformed/duplicate GMT set')
-            sets[r[0]] = frozenset(g.strip().upper() for g in r[2:] if g.strip())
+            members = frozenset(g.strip().upper() for g in r[2:] if g.strip())
+            if len(r) < 3 or not r[0] or r[0] in sets or not members: raise ValueError('Malformed/duplicate/empty GMT set')
+            sets[r[0]] = members
         if not sets: raise ValueError('Empty GMT')
     n, universe = len(genes), p['background_size']
     if max([n] + [len(v) for v in sets.values()]) > universe: raise ValueError('background_size smaller than query or pathway')
@@ -380,9 +479,20 @@ def _enrichment(root, p, out, audits):
     else: ax.text(.5, .5, 'No pathway overlaps', transform=ax.transAxes, ha='center')
     ax.set_xlabel('Fold enrichment')
     _save(fig, out, 'enrichment_dotplot', audits)
-    return dict(selected_genes=n, tested_pathways=len(sets), significant_pathways=int((q <= p['padj_cutoff']).sum()),
-                background_size=universe, gene_set_source=source, identifier_policy='Uppercase symbols; no ID conversion',
-                background_assumption='Size-only universe: all query and pathway symbols assumed eligible')
+    id_hint = None
+    if not shown:
+        if any(re.match(r'^ENS[A-Z]*G\d+', g) for g in genes):
+            id_hint = '检测到输入基因为 Ensembl ID，内置通路使用人类 Gene Symbol，请先转换基因名或上传匹配的 GMT 文件。'
+        elif all(g.isdigit() for g in list(genes)[:10]):
+            id_hint = '检测到输入基因为数字 Entrez ID，内置通路使用人类 Gene Symbol，请先转换基因名或上传匹配的 GMT 文件。'
+    summary = dict(selected_genes=n, tested_pathways=len(sets), significant_pathways=int((q <= p['padj_cutoff']).sum()),
+                   background_size=universe, gene_set_source=source, identifier_policy='Uppercase symbols; no ID conversion',
+                   background_assumption='Size-only universe: all query and pathway symbols assumed eligible')
+    if detected_cols:
+        summary['detected_columns'] = detected_cols
+    if id_hint:
+        summary['id_hint'] = id_hint
+    return summary
 
 
 def _km(time, event):
@@ -418,9 +528,9 @@ def _logrank(time, event, labels, groups):
 
 def _survival(root, p, out, audits):
     h, rows = _table(_path(root, p['clinical_path']))
-    tc = p.get('time_col') or next((c for c in ('time', 'os_time', 'survival_months') if c in h), None)
-    ec = p.get('event_col') or next((c for c in ('event', 'status', 'os_status') if c in h), None)
-    gc = p.get('group_col')
+    tc = str(p.get('time_col') or '').strip() or _find_col(h, ('time', 'os_time', 'os.time', 'survival_months', 'survival_time', 'pfs_time', 'pfs.time', 'days', 'months'))
+    ec = str(p.get('event_col') or '').strip() or _find_col(h, ('event', 'status', 'os_status', 'os', 'vital_status', 'pfs_status', 'pfs'))
+    gc = str(p.get('group_col') or '').strip()
     if any(c not in h for c in (tc, ec, gc)): raise ValueError('Missing clinical time/event/group column')
     p.update(time_col=tc, event_col=ec)
     time = np.array([r[h.index(tc)] for r in rows], float); event = np.array([r[h.index(ec)] for r in rows], float)
@@ -467,7 +577,8 @@ def _survival(root, p, out, audits):
     axes[1].tick_params(axis='y', length=0); axes[0].set_xlim(-.03*max(time.max(), 1), max(time.max(), 1)*1.03)
     _save(fig, out, 'km_survival', audits)
     _write(out, 'km_curves.tsv', ['group', 'time', 'survival', 'ci_lower', 'ci_upper', 'n_at_risk', 'events', 'censored', 'greenwood_variance'], curves)
-    qc = dict(groups=summary, log_rank=test, risk_timepoints=points.tolist(), n_excluded_middle_quartiles=excluded,
+    qc = dict(n_total=int(len(time)), n_events=int((event == 1).sum()), n_censored=int((event == 0).sum()),
+              groups=summary, log_rank=test, risk_timepoints=points.tolist(), n_excluded_middle_quartiles=excluded,
               confidence_interval='95% Greenwood log-log; boundary survival 0/1 uses degenerate interval')
     _json(out / 'km_summary.json', qc)
     return qc
@@ -492,7 +603,8 @@ def _kmeans(x, k):
 def _singlecell(root, p, out, audits):
     genes, cells, counts = _matrix(_path(root, p['matrix_path']))
     total = counts.sum(axis=0); detected = (counts > 0).sum(axis=0)
-    mt = np.array([bool(re.match('^MT-', g, flags=re.I)) for g in genes])
+    # Match both standard MT- / mt- and R make.names() converted MT. / mt.
+    mt = np.array([bool(re.match(r'^MT[-.]', g, flags=re.I)) for g in genes])
     pct = counts[mt].sum(axis=0)/np.maximum(total, 1)*100
     keep = (total > 0) & (detected >= p['min_genes']) & (pct <= p['max_mt_pct'])
     _write(out, 'cell_qc.tsv', ['cell', 'n_counts', 'n_genes', 'pct_mt', 'passed'], zip(cells, total, detected, pct, keep))
@@ -500,12 +612,14 @@ def _singlecell(root, p, out, audits):
     x = np.log1p(counts[:, keep]/total[keep]*1e4)
     means = x.mean(axis=1); dispersion = x.var(axis=1)/np.maximum(means, 1e-12)
     ids = np.array([i for i in np.argsort(-dispersion, kind='stable') if means[i] > 0][:p['n_hvg']])
+    if not len(ids): raise ValueError('No expressed genes remain after QC')
     _write(out, 'hvg_genes.tsv', ['gene', 'mean', 'dispersion'], [(genes[i], means[i], dispersion[i]) for i in ids])
     scores, variance = _pca(x[ids].T)
     if p.get('clusters_path'):
         h, rows = _table(_path(root, p['clusters_path']))
         if len(h) < 2: raise ValueError('Cluster table requires cell and cluster columns')
-        cc = next((c for c in ('cell', 'sample', 'barcode') if c in h), h[0]); lc = next((c for c in ('cluster', 'group') if c in h), h[1])
+        cc = _find_col(h, ('cell', 'sample', 'barcode', 'cell_id')) or h[0]
+        lc = _find_col(h, ('cluster', 'group', 'cell_type', 'celltype', 'leiden', 'louvain', 'label')) or h[1]
         mapping = {r[h.index(cc)]: r[h.index(lc)] for r in rows}
         if len(mapping) != len(rows) or any(c not in mapping or not mapping[c] for c in np.array(cells)[keep]): raise ValueError('Missing/duplicate cell cluster labels')
         labels = np.array([mapping[c] for c in np.array(cells)[keep]])
@@ -542,11 +656,19 @@ def _singlecell(root, p, out, audits):
         axes[2].text(*center, str(g), ha='center', va='center', fontsize=10, bbox=dict(facecolor='white', edgecolor='none', alpha=.8, pad=1.5))
     axes[2].set(xlabel=f'PC1 ({variance[0]:.1f}%)', ylabel=f'PC2 ({variance[1]:.1f}%)', title='c')
     _save(fig, out, 'scrna_qc_pca', audits)
-    return dict(n_cells_input=len(cells), n_cells_passed=int(keep.sum()), n_cells_filtered=int((~keep).sum()),
-                n_mitochondrial_genes=int(mt.sum()), n_hvg=len(ids), cluster_sizes={g: int((labels == g).sum()) for g in groups},
-                cell_clusters=dict(zip(np.array(cells)[keep].tolist(), labels.tolist())),
-                pca_explained_variance_pct=variance.tolist(), marker_method='Welch on log1p CP10k; BH per cluster; unreplicated groups get P=1',
-                random_seed=0)
+    qc_warnings = []
+    if int(mt.sum()) == 0:
+        qc_warnings.append('未检测到 MT-/mt-/MT. 线粒体基因，请确认基因名是否为 Gene Symbol 或已提前剔除线粒体基因。')
+    if int((~keep).sum()) > len(cells) * 0.5:
+        qc_warnings.append(f'过滤掉超过一半细胞（{int((~keep).sum())}/{len(cells)}），建议检查 min_genes 与 max_mt_pct 阈值是否过严。')
+    summary = dict(n_cells_input=len(cells), n_cells_passed=int(keep.sum()), n_cells_filtered=int((~keep).sum()),
+                   n_mitochondrial_genes=int(mt.sum()), n_hvg=len(ids), cluster_sizes={g: int((labels == g).sum()) for g in groups},
+                   cell_clusters=dict(zip(np.array(cells)[keep].tolist(), labels.tolist())),
+                   pca_explained_variance_pct=variance.tolist(), marker_method='Welch on log1p CP10k; BH per cluster; unreplicated groups get P=1',
+                   random_seed=0)
+    if qc_warnings:
+        summary['qc_warnings'] = qc_warnings
+    return summary
 
 
 def _validate(p):

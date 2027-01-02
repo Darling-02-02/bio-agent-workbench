@@ -2,7 +2,7 @@
 set -e
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT/server"
-echo "Only for you Bio"
+echo "Only for your Bio"
 echo "Workdir: $(pwd)"
 echo "Default: http://127.0.0.1:8000/ (serves web/dist if built)"
 if [ ! -f data/app.db ]; then

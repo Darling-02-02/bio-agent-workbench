@@ -57,8 +57,21 @@ def prompt(sop_id='', skills=(), auto=False):
         parts.append('当前为逐步确认模式：开始每个步骤前，先简述这一步并询问，随后立即结束本轮等待用户答复；不得在提问后继续调用工具、执行代码或派发子任务。用户的确认只授权当前已说明的一个步骤，不授权后续步骤；完成当前步骤后汇报实际结果，询问下一步并等待。禁止将一个全流程脚本包装为单个步骤绕过确认。')
     sop = sop_definition(sop_id)
     if sop:
-        parts += ['### 当前标准 SOP：' + sop['name'], json.dumps(sop, ensure_ascii=False),
-                  '以上默认参数仅供建议，未经用户确认不作为既定选择；按当前数据实际阶段逐步引导。']
+        lines = [
+            f"### 当前标准 SOP：{sop['name']}（id={sop['id']}）",
+            f"- 目标与边界：{sop.get('scientific_notes') or sop.get('description', '')}",
+        ]
+        if sop.get('upstream_prerequisite'):
+            lines.append(f"- 上游前置要求：{sop['upstream_prerequisite']}")
+        stages = sop.get('stages') or []
+        if stages:
+            lines.append('- 标准流程步骤（必须按序逐关推进，不得跳步）：')
+            for st in stages:
+                lines.append(f"  {st['step']}. **{st['title']}**：{st['purpose']}｜质控闸门：{st['qc_gate']}")
+        lines.append('- 建议默认参数（须经用户确认或允许自定义）：' + json.dumps(sop.get('default_params', {}), ensure_ascii=False))
+        lines.append('- 标准交付产物：' + '、'.join(sop.get('outputs', [])))
+        lines.append('以上默认参数仅供建议，未经用户确认不作为既定选择；若用户提供原始测序数据，必须先完成上游前置步骤再进入本 SOP 下游分析。')
+        parts.extend(lines)
     if skills:
         parts.append('### 当前挂载 Skill：' + '、'.join(skills))
         parts.append('先向用户解释这些 Skill 各自用于哪一步；依照其方法、依赖和 QC 要求逐步推进。冲突时先询问，不静默拼接或跳步。')
